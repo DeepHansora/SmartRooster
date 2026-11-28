@@ -1,0 +1,310 @@
+{% extends "base.html" %}
+{% block title %}Roster {{ roster.year }}-{{ "%02d"|format(roster.month) }} v{{ roster.version }}{% endblock %}
+{% block page_title %}Roster: {{ roster.year }}-{{ "%02d"|format(roster.month) }} (v{{ roster.version }}){% endblock %}
+
+{% block header_actions %}
+<a href="/rosters" class="btn btn-outline-secondary btn-sm">Back to Rosters</a>
+{% endblock %}
+
+{% block content %}
+<!-- Summary Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="sr-card sr-stat-card">
+            <div class="sr-stat-label">Status</div>
+            <div class="mt-1">
+                {% if roster.status == "PUBLISHED" %}
+                    <span class="badge text-bg-success fs-6">PUBLISHED</span>
+                {% elif roster.status == "DRAFT" %}
+                    <span class="badge text-bg-primary fs-6">DRAFT</span>
+                {% else %}
+                    <span class="badge text-bg-secondary fs-6">ARCHIVED</span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="sr-card sr-stat-card">
+            <div class="sr-stat-label">Assignments</div>
+            <div class="sr-stat-value">{{ assignment_count }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="sr-card sr-stat-card">
+            <div class="sr-stat-label">Errors</div>
+            <div class="sr-stat-value {% if error_count > 0 %}text-danger{% else %}text-success{% endif %}">{{ error_count }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="sr-card sr-stat-card">
+            <div class="sr-stat-label">Warnings</div>
+            <div class="sr-stat-value {% if warning_count > 0 %}text-warning{% endif %}">{{ warning_count }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="sr-card sr-stat-card">
+            <div class="sr-stat-label">Blocking Status</div>
+            <div class="mt-1">
+                {% if roster.has_blocking_conflicts %}
+                    <span class="badge text-bg-danger">Blocked</span>
+                {% else %}
+                    <span class="badge text-bg-success">Clear</span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="sr-card sr-stat-card">
+            <div class="sr-stat-label">Generated</div>
+            <div class="small fw-medium mt-1">{{ roster.generated_at.strftime("%Y-%m-%d %H:%M") }}</div>
+            <div class="small text-muted">{{ roster.generated_by or "System" }}</div>
+        </div>
+    </div>
+</div>
+
+{% if not is_editable %}
+<div class="alert alert-info py-2 small mb-4">
+    <i class="bi bi-lock-fill me-1"></i>
+    This roster has status <strong>{{ roster.status }}</strong> and is read-only. Edits are only permitted on <strong>DRAFT</strong> rosters.
+</div>
+{% endif %}
+
+<!-- Filters -->
+<div class="sr-card p-3 mb-4">
+    <form method="get" action="/rosters/{{ roster.id }}" class="row g-2 align-items-end" data-no-disable>
+        <div class="col-md-2">
+            <label class="form-label small fw-medium mb-1">Pod</label>
+            <select name="pod_id" class="form-select form-select-sm">
+                <option value="">All Pods</option>
+                {% for p in pods %}
+                <option value="{{ p.id }}" {% if selected_pod_id == p.id %}selected{% endif %}>{{ p.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small fw-medium mb-1">Brand</label>
+            <select name="brand_id" class="form-select form-select-sm">
+                <option value="">All Brands</option>
+                {% for b in brands %}
+                <option value="{{ b.id }}" {% if selected_brand_id == b.id %}selected{% endif %}>{{ b.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small fw-medium mb-1">Brand-Process</label>
+            <select name="brand_process_id" class="form-select form-select-sm">
+                <option value="">All Brand-Processes</option>
+                {% for bp in brand_processes %}
+                <option value="{{ bp.id }}" {% if selected_bp_id == bp.id %}selected{% endif %}>
+                    {{ bp_labels.get(bp.id, bp.id) }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-medium mb-1">Employee</label>
+            <select name="employee_id" class="form-select form-select-sm">
+                <option value="">All Employees</option>
+                {% for e in employees %}
+                <option value="{{ e.id }}" {% if selected_emp_id == e.id %}selected{% endif %}>{{ e.full_name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2 d-flex gap-2">
+            <button type="submit" class="btn btn-outline-primary btn-sm flex-fill">Filter</button>
+            <a href="/rosters/{{ roster.id }}" class="btn btn-outline-secondary btn-sm">Reset</a>
+        </div>
+    </form>
+</div>
+
+<!-- Tabs -->
+<ul class="nav nav-tabs mb-3" id="rosterTabs" role="tablist">
+    <li class="nav-item" role="presentation">
+        <button class="nav-link active" id="assignments-tab" data-bs-toggle="tab" data-bs-target="#assignments-pane" type="button" role="tab">
+            Assignments <span class="badge text-bg-secondary ms-1">{{ assignments|length }}</span>
+        </button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="conflicts-tab" data-bs-toggle="tab" data-bs-target="#conflicts-pane" type="button" role="tab">
+            Conflicts &amp; Coverage
+            {% if error_count > 0 %}
+                <span class="badge text-bg-danger ms-1">{{ error_count }}</span>
+            {% endif %}
+            {% if warning_count > 0 %}
+                <span class="badge text-bg-warning ms-1">{{ warning_count }}</span>
+            {% endif %}
+        </button>
+    </li>
+</ul>
+
+<div class="tab-content">
+    <!-- Assignments Tab -->
+    <div class="tab-pane fade show active" id="assignments-pane" role="tabpanel">
+        {% if is_editable %}
+        <div class="sr-card p-3 mb-4">
+            <h2 class="h6 fw-semibold mb-3">Add Assignment</h2>
+            <form method="post" action="/rosters/{{ roster.id }}/assignments" class="row g-2 align-items-end">
+                <input type="hidden" name="filter_pod_id" value="{{ selected_pod_id or '' }}">
+                <input type="hidden" name="filter_brand_id" value="{{ selected_brand_id or '' }}">
+                <input type="hidden" name="filter_bp_id" value="{{ selected_bp_id or '' }}">
+                <input type="hidden" name="filter_emp_id" value="{{ selected_emp_id or '' }}">
+                <div class="col-md-2">
+                    <label class="form-label small fw-medium mb-1">Date *</label>
+                    <input type="date" name="assignment_date" class="form-control form-control-sm"
+                           min="{{ period_start }}" max="{{ period_end }}" value="{{ period_start }}" required>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-medium mb-1">Brand-Process *</label>
+                    <select name="brand_process_id" class="form-select form-select-sm" required>
+                        <option value="">Select Brand-Process...</option>
+                        {% for bp in brand_processes %}
+                        <option value="{{ bp.id }}">{{ bp_labels.get(bp.id, bp.id) }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-medium mb-1">Employee *</label>
+                    <select name="employee_id" class="form-select form-select-sm" required>
+                        <option value="">Select Employee...</option>
+                        {% for e in employees %}
+                        <option value="{{ e.id }}">{{ e.full_name }} ({{ e.employee_code }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-medium mb-1">Notes</label>
+                    <input type="text" name="notes" class="form-control form-control-sm" placeholder="Optional">
+                </div>
+                <div class="col-md-1 d-grid">
+                    <button type="submit" class="btn btn-primary btn-sm">Add</button>
+                </div>
+            </form>
+        </div>
+        {% endif %}
+
+        <div class="sr-card p-3">
+            {% if assignments %}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Pod</th>
+                            <th>Brand</th>
+                            <th>Process</th>
+                            <th>Employee</th>
+                            <th>Source</th>
+                            {% if is_editable %}
+                            <th class="text-end">Manual Edit</th>
+                            {% endif %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for a in assignments %}
+                        {% set meta = bp_meta.get(a.brand_process_id, {}) %}
+                        <tr>
+                            <td class="fw-medium text-nowrap">{{ a.assignment_date }}</td>
+                            <td class="small">{{ meta.get("pod_name", "—") }}</td>
+                            <td class="small fw-medium">{{ meta.get("brand_name", "—") }}</td>
+                            <td class="small">{{ meta.get("process_name", "—") }}</td>
+                            <td>
+                                <a href="/employees/{{ a.employee_id }}" class="text-decoration-none fw-medium">
+                                    {{ employee_names.get(a.employee_id, "Employee #" ~ a.employee_id) }}
+                                </a>
+                            </td>
+                            <td>
+                                {% if a.assignment_source == "MANUAL" %}
+                                    <span class="badge text-bg-info">MANUAL</span>
+                                {% else %}
+                                    <span class="badge text-bg-light border">AUTO</span>
+                                {% endif %}
+                            </td>
+                            {% if is_editable %}
+                            <td class="text-end text-nowrap">
+                                <form method="post" action="/rosters/{{ roster.id }}/assignments/{{ a.id }}/replace" class="d-inline-flex align-items-center gap-1">
+                                    <input type="hidden" name="filter_pod_id" value="{{ selected_pod_id or '' }}">
+                                    <input type="hidden" name="filter_brand_id" value="{{ selected_brand_id or '' }}">
+                                    <input type="hidden" name="filter_bp_id" value="{{ selected_bp_id or '' }}">
+                                    <input type="hidden" name="filter_emp_id" value="{{ selected_emp_id or '' }}">
+                                    <select name="employee_id" class="form-select form-select-sm" style="width: 170px;" required>
+                                        {% for e in employees %}
+                                        <option value="{{ e.id }}" {% if e.id == a.employee_id %}selected{% endif %}>
+                                            {{ e.full_name }}
+                                        </option>
+                                        {% endfor %}
+                                    </select>
+                                    <button type="submit" class="btn btn-outline-primary btn-sm">Replace</button>
+                                </form>
+                                <form method="post" action="/rosters/{{ roster.id }}/assignments/{{ a.id }}/delete" class="d-inline ms-1"
+                                      data-confirm="Remove assignment on {{ a.assignment_date }}?">
+                                    <input type="hidden" name="filter_pod_id" value="{{ selected_pod_id or '' }}">
+                                    <input type="hidden" name="filter_brand_id" value="{{ selected_brand_id or '' }}">
+                                    <input type="hidden" name="filter_bp_id" value="{{ selected_bp_id or '' }}">
+                                    <input type="hidden" name="filter_emp_id" value="{{ selected_emp_id or '' }}">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">Remove</button>
+                                </form>
+                            </td>
+                            {% endif %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="text-center py-4 text-muted small">
+                No assignments match the current filter criteria.
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Conflicts & Coverage Tab -->
+    <div class="tab-pane fade" id="conflicts-pane" role="tabpanel">
+        <div class="sr-card p-3">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-semibold mb-0">Validation Conflicts &amp; Coverage Gaps ({{ conflicts|length }})</h2>
+            </div>
+            {% if conflicts %}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Severity</th>
+                            <th>Type</th>
+                            <th>Date</th>
+                            <th>Brand</th>
+                            <th>Process</th>
+                            <th>Employee</th>
+                            <th>Reason</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for c in conflicts %}
+                        <tr class="{% if c.severity == 'ERROR' %}table-danger{% else %}table-warning{% endif %}">
+                            <td>
+                                {% if c.severity == "ERROR" %}
+                                    <span class="badge text-bg-danger">ERROR</span>
+                                {% else %}
+                                    <span class="badge text-bg-warning">WARNING</span>
+                                {% endif %}
+                            </td>
+                            <td class="small fw-semibold">{{ c.conflict_type }}</td>
+                            <td class="small text-nowrap">{{ c.conflict_date }}</td>
+                            <td class="small">{{ brand_names.get(c.brand_id, "—") if c.brand_id else "—" }}</td>
+                            <td class="small">{{ bp_process_names.get(c.brand_process_id, "—") if c.brand_process_id else "—" }}</td>
+                            <td class="small">{{ employee_names.get(c.employee_id, "—") if c.employee_id else "—" }}</td>
+                            <td class="small">{{ c.reason }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="text-center py-4 text-success small">
+                <i class="bi bi-check-circle-fill me-1"></i>No conflicts or coverage gaps detected for this roster.
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

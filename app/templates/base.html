@@ -26,6 +26,7 @@
                 ("/employees", "Employees", "bi-people", "employees"),
                 ("/calendar", "Calendar", "bi-calendar3", "calendar"),
                 ("/leaves", "Leave Management", "bi-calendar-x", "leaves"),
+                ("/rosters", "Roster Management", "bi-calendar-range", "rosters"),
             ] %}
             {% for href, label, icon, key in nav_items %}
             <a href="{{ href }}" class="sr-nav-link {% if active_nav == key %}active{% endif %}">

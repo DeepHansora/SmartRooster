@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from datetime import date
-from urllib.parse import quote_plus
+import calendar
+from urllib.parse import quote_plus, urlencode
 
 from fastapi import APIRouter, Depends, Form, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -26,6 +27,11 @@ from app.schemas.employee import (
     WeeklyOffCreate,
 )
 from app.schemas.leave import LeaveDecision, LeaveRequestCreate
+from app.schemas.roster import (
+    RosterAssignmentCreate,
+    RosterAssignmentReplace,
+    RosterGenerateRequest,
+)
 from app.schemas.organization import (
     BrandCreate,
     BrandProcessCreate,
@@ -41,6 +47,7 @@ from app.services.employee import EmployeeService
 from app.services.exceptions import DomainError
 from app.services.leave import LeaveService
 from app.services.organization import OrganizationService
+from app.services.roster import RosterService
 
 router = APIRouter(include_in_schema=False)
 templates = Jinja2Templates(directory="app/templates")
@@ -1083,3 +1090,282 @@ def cancel_leave_form(
         return _redirect("/leaves", success="Leave request cancelled.")
     except (DomainError, ValidationError) as exc:
         return _redirect("/leaves", error=_friendly_error(exc))
+
+
+# ---------------------------------------------------------------------------
+# Roster Management
+# ---------------------------------------------------------------------------
+MONTHS: list[tuple[int, str]] = [
+    (1, "January"),
+    (2, "February"),
+    (3, "March"),
+    (4, "April"),
+    (5, "May"),
+    (6, "June"),
+    (7, "July"),
+    (8, "August"),
+    (9, "September"),
+    (10, "October"),
+    (11, "November"),
+    (12, "December"),
+]
+
+
+def _roster_filter_path(
+    roster_id: int,
+    pod_id: str | None = None,
+    brand_id: str | None = None,
+    bp_id: str | None = None,
+    emp_id: str | None = None,
+) -> str:
+    params = {}
+    if _opt_int(pod_id) is not None:
+        params["pod_id"] = str(_opt_int(pod_id))
+    if _opt_int(brand_id) is not None:
+        params["brand_id"] = str(_opt_int(brand_id))
+    if _opt_int(bp_id) is not None:
+        params["brand_process_id"] = str(_opt_int(bp_id))
+    if _opt_int(emp_id) is not None:
+        params["employee_id"] = str(_opt_int(emp_id))
+    qs = urlencode(params)
+    return f"/rosters/{roster_id}?{qs}" if qs else f"/rosters/{roster_id}"
+
+
+@router.get("/rosters", response_class=HTMLResponse)
+def rosters_page(
+    request: Request,
+    success: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    svc = RosterService(db)
+    rosters = svc.list_rosters()
+    roster_rows = []
+    for r in rosters:
+        assignment_count, error_count, warning_count = svc.get_roster_detail_counts(r.id)
+        roster_rows.append(
+            {
+                "roster": r,
+                "assignment_count": assignment_count,
+                "error_count": error_count,
+                "warning_count": warning_count,
+            }
+        )
+    today = date.today()
+    return templates.TemplateResponse(
+        request,
+        "rosters/list.html",
+        {
+            "active_nav": "rosters",
+            "roster_rows": roster_rows,
+            "months": MONTHS,
+            "default_year": today.year,
+            "default_month": today.month,
+            "success": success,
+            "error": error,
+        },
+    )
+
+
+@router.post("/rosters/generate")
+def generate_roster_form(
+    year: int = Form(...),
+    month: int = Form(...),
+    regenerate: bool = Form(default=False),
+    generated_by: str | None = Form(default=None),
+    notes: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    try:
+        roster = RosterService(db).generate_monthly_roster(
+            RosterGenerateRequest(
+                year=year,
+                month=month,
+                regenerate=regenerate,
+                generated_by=_opt_str(generated_by),
+                notes=_opt_str(notes),
+            )
+        )
+        return _redirect(
+            f"/rosters/{roster.id}",
+            success=f"Generated {roster.year}-{roster.month:02d} draft roster (v{roster.version}).",
+        )
+    except (DomainError, ValidationError, ValueError) as exc:
+        return _redirect("/rosters", error=_friendly_error(exc))
+
+
+@router.get("/rosters/{roster_id}", response_class=HTMLResponse)
+def roster_detail_page(
+    request: Request,
+    roster_id: int,
+    pod_id: str | None = Query(default=None),
+    brand_id: str | None = Query(default=None),
+    brand_process_id: str | None = Query(default=None),
+    employee_id: str | None = Query(default=None),
+    success: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    svc = RosterService(db)
+    org = OrganizationService(db)
+    emp_svc = EmployeeService(db)
+
+    try:
+        roster = svc.get_roster(roster_id)
+    except DomainError as exc:
+        return _redirect("/rosters", error=str(exc))  # type: ignore[return-value]
+
+    sel_pod = _opt_int(pod_id)
+    sel_brand = _opt_int(brand_id)
+    sel_bp = _opt_int(brand_process_id)
+    sel_emp = _opt_int(employee_id)
+
+    assignment_count, error_count, warning_count = svc.get_roster_detail_counts(roster_id)
+    assignments = svc.list_assignments(
+        roster_id,
+        pod_id=sel_pod,
+        brand_id=sel_brand,
+        brand_process_id=sel_bp,
+        employee_id=sel_emp,
+    )
+    conflicts = svc.list_conflicts(roster_id)
+
+    pods = org.list_pods()
+    brands = org.list_brands()
+    processes = org.list_processes()
+    brand_processes = org.list_brand_processes()
+    employees = emp_svc.list_employees()
+
+    pod_names = {p.id: p.name for p in pods}
+    brand_names = {b.id: b.name for b in brands}
+    brand_pod_map = {b.id: b.pod_id for b in brands}
+    process_names = {p.id: p.name for p in processes}
+
+    bp_labels = {}
+    bp_meta = {}
+    bp_process_names = {}
+    for bp in brand_processes:
+        b_name = brand_names.get(bp.brand_id, str(bp.brand_id))
+        p_name = process_names.get(bp.process_id, str(bp.process_id))
+        p_id = brand_pod_map.get(bp.brand_id)
+        pod_name = pod_names.get(p_id, "—") if p_id else "—"
+        bp_labels[bp.id] = f"{b_name} — {p_name}"
+        bp_process_names[bp.id] = p_name
+        bp_meta[bp.id] = {
+            "pod_name": pod_name,
+            "brand_name": b_name,
+            "process_name": p_name,
+        }
+
+    _, days_in_month = calendar.monthrange(roster.year, roster.month)
+    period_start = date(roster.year, roster.month, 1).isoformat()
+    period_end = date(roster.year, roster.month, days_in_month).isoformat()
+
+    return templates.TemplateResponse(
+        request,
+        "rosters/detail.html",
+        {
+            "active_nav": "rosters",
+            "roster": roster,
+            "is_editable": roster.status == "DRAFT",
+            "assignment_count": assignment_count,
+            "error_count": error_count,
+            "warning_count": warning_count,
+            "assignments": assignments,
+            "conflicts": conflicts,
+            "pods": pods,
+            "brands": brands,
+            "brand_processes": brand_processes,
+            "employees": employees,
+            "brand_names": brand_names,
+            "employee_names": {e.id: e.full_name for e in employees},
+            "bp_labels": bp_labels,
+            "bp_meta": bp_meta,
+            "bp_process_names": bp_process_names,
+            "selected_pod_id": sel_pod,
+            "selected_brand_id": sel_brand,
+            "selected_bp_id": sel_bp,
+            "selected_emp_id": sel_emp,
+            "period_start": period_start,
+            "period_end": period_end,
+            "success": success,
+            "error": error,
+        },
+    )
+
+
+@router.post("/rosters/{roster_id}/assignments")
+def add_roster_assignment_form(
+    roster_id: int,
+    assignment_date: str = Form(...),
+    brand_process_id: int = Form(...),
+    employee_id: int = Form(...),
+    notes: str | None = Form(default=None),
+    filter_pod_id: str | None = Form(default=None),
+    filter_brand_id: str | None = Form(default=None),
+    filter_bp_id: str | None = Form(default=None),
+    filter_emp_id: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    target = _roster_filter_path(
+        roster_id, filter_pod_id, filter_brand_id, filter_bp_id, filter_emp_id
+    )
+    try:
+        RosterService(db).add_assignment(
+            roster_id,
+            RosterAssignmentCreate(
+                assignment_date=date.fromisoformat(assignment_date),
+                brand_process_id=brand_process_id,
+                employee_id=employee_id,
+                notes=_opt_str(notes),
+            ),
+        )
+        return _redirect(target, success="Assignment added and roster revalidated.")
+    except (DomainError, ValidationError, ValueError) as exc:
+        return _redirect(target, error=_friendly_error(exc))
+
+
+@router.post("/rosters/{roster_id}/assignments/{assignment_id}/replace")
+def replace_roster_assignment_form(
+    roster_id: int,
+    assignment_id: int,
+    employee_id: int = Form(...),
+    notes: str | None = Form(default=None),
+    filter_pod_id: str | None = Form(default=None),
+    filter_brand_id: str | None = Form(default=None),
+    filter_bp_id: str | None = Form(default=None),
+    filter_emp_id: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    target = _roster_filter_path(
+        roster_id, filter_pod_id, filter_brand_id, filter_bp_id, filter_emp_id
+    )
+    try:
+        RosterService(db).replace_assignment_employee(
+            roster_id,
+            assignment_id,
+            RosterAssignmentReplace(employee_id=employee_id, notes=_opt_str(notes)),
+        )
+        return _redirect(target, success="Assignment updated and roster revalidated.")
+    except (DomainError, ValidationError, ValueError) as exc:
+        return _redirect(target, error=_friendly_error(exc))
+
+
+@router.post("/rosters/{roster_id}/assignments/{assignment_id}/delete")
+def delete_roster_assignment_form(
+    roster_id: int,
+    assignment_id: int,
+    filter_pod_id: str | None = Form(default=None),
+    filter_brand_id: str | None = Form(default=None),
+    filter_bp_id: str | None = Form(default=None),
+    filter_emp_id: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    target = _roster_filter_path(
+        roster_id, filter_pod_id, filter_brand_id, filter_bp_id, filter_emp_id
+    )
+    try:
+        RosterService(db).remove_assignment(roster_id, assignment_id)
+        return _redirect(target, success="Assignment removed and roster revalidated.")
+    except (DomainError, ValidationError, ValueError) as exc:
+        return _redirect(target, error=_friendly_error(exc))
