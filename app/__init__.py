@@ -1,0 +1,1 @@
+"""SmartRoster application package."""
