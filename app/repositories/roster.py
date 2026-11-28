@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models.calendar import (
@@ -115,6 +115,30 @@ class RosterRepository:
         if severity is not None:
             stmt = stmt.where(RosterConflict.severity == severity)
         return list(self.db.scalars(stmt).all())
+
+    def get_assignment(self, assignment_id: int) -> RosterAssignment | None:
+        return self.db.get(RosterAssignment, assignment_id)
+
+    def get_assignment_by_key(
+        self,
+        roster_id: int,
+        employee_id: int,
+        assignment_date: date,
+        brand_process_id: int,
+    ) -> RosterAssignment | None:
+        return self.db.scalar(
+            select(RosterAssignment).where(
+                RosterAssignment.roster_id == roster_id,
+                RosterAssignment.employee_id == employee_id,
+                RosterAssignment.assignment_date == assignment_date,
+                RosterAssignment.brand_process_id == brand_process_id,
+            )
+        )
+
+    def delete_conflicts_for_roster(self, roster_id: int) -> None:
+        self.db.execute(
+            delete(RosterConflict).where(RosterConflict.roster_id == roster_id)
+        )
 
     def list_assignment_dates_for_roster(
         self, roster_id: int, *, from_date: date, to_date: date

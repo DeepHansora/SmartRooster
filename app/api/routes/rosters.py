@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.schemas.roster import (
     ConflictSeverity,
+    RosterAssignmentCreate,
+    RosterAssignmentReplace,
     RosterAssignmentResponse,
     RosterConflictResponse,
     RosterDetailResponse,
@@ -90,3 +92,37 @@ def list_roster_conflicts(
     db: Session = Depends(get_db),
 ) -> list[RosterConflictResponse]:
     return RosterService(db).list_conflicts(roster_id, severity=severity)
+
+
+@router.post(
+    "/{roster_id}/assignments",
+    response_model=RosterAssignmentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_roster_assignment(
+    roster_id: int, data: RosterAssignmentCreate, db: Session = Depends(get_db)
+) -> RosterAssignmentResponse:
+    return RosterService(db).add_assignment(roster_id, data)
+
+
+@router.patch(
+    "/{roster_id}/assignments/{assignment_id}",
+    response_model=RosterAssignmentResponse,
+)
+def replace_roster_assignment(
+    roster_id: int,
+    assignment_id: int,
+    data: RosterAssignmentReplace,
+    db: Session = Depends(get_db),
+) -> RosterAssignmentResponse:
+    return RosterService(db).replace_assignment_employee(roster_id, assignment_id, data)
+
+
+@router.delete(
+    "/{roster_id}/assignments/{assignment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_roster_assignment(
+    roster_id: int, assignment_id: int, db: Session = Depends(get_db)
+) -> None:
+    RosterService(db).remove_assignment(roster_id, assignment_id)

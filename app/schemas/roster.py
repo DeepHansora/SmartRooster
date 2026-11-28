@@ -70,3 +70,15 @@ class RosterConflictResponse(BaseModel):
     severity: ConflictSeverity
     reason: str
     created_at: datetime
+
+
+class RosterAssignmentCreate(BaseModel):
+    assignment_date: date
+    employee_id: int
+    brand_process_id: int
+    notes: str | None = None
+
+
+class RosterAssignmentReplace(BaseModel):
+    employee_id: int
+    notes: str | None = None

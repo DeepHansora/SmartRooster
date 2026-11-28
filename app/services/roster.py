@@ -18,13 +18,20 @@ from app.engine.types import (
     HolidayPolicySpec,
     LeaveSpec,
     OperatingDaySpec,
+    PlannedAssignment,
     SchedulingInput,
     WeeklyOffSpec,
 )
 from app.engine.validator import ValidationEngine
+from app.models.employee import Employee
+from app.models.organization import BrandProcess
 from app.models.roster import Roster, RosterAssignment, RosterConflict
 from app.repositories.roster import RosterRepository
-from app.schemas.roster import RosterGenerateRequest
+from app.schemas.roster import (
+    RosterAssignmentCreate,
+    RosterAssignmentReplace,
+    RosterGenerateRequest,
+)
 from app.services.exceptions import BusinessRuleError, ConflictError, NotFoundError
 
 
@@ -165,6 +172,164 @@ class RosterService:
     ) -> list[RosterConflict]:
         self.get_roster(roster_id)
         return self.repo.list_conflicts(roster_id, severity=severity)
+
+    # --- Manual Draft Editing & Revalidation ---
+    def add_assignment(
+        self, roster_id: int, data: RosterAssignmentCreate
+    ) -> RosterAssignment:
+        roster = self._ensure_editable_draft(roster_id)
+        self._validate_assignment_target(
+            roster, data.assignment_date, data.employee_id, data.brand_process_id
+        )
+        if (
+            self.repo.get_assignment_by_key(
+                roster.id, data.employee_id, data.assignment_date, data.brand_process_id
+            )
+            is not None
+        ):
+            raise ConflictError(
+                f"Employee {data.employee_id} is already assigned to brand_process "
+                f"{data.brand_process_id} on {data.assignment_date}."
+            )
+
+        try:
+            assignment = RosterAssignment(
+                roster_id=roster.id,
+                assignment_date=data.assignment_date,
+                employee_id=data.employee_id,
+                brand_process_id=data.brand_process_id,
+                assignment_source="MANUAL",
+                notes=data.notes,
+            )
+            self.db.add(assignment)
+            self.db.flush()
+            self._revalidate_and_persist(roster)
+            self.db.commit()
+            self.db.refresh(assignment)
+            return assignment
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def replace_assignment_employee(
+        self, roster_id: int, assignment_id: int, data: RosterAssignmentReplace
+    ) -> RosterAssignment:
+        roster = self._ensure_editable_draft(roster_id)
+        assignment = self.repo.get_assignment(assignment_id)
+        if assignment is None or assignment.roster_id != roster_id:
+            raise NotFoundError(
+                f"Assignment {assignment_id} not found in roster {roster_id}."
+            )
+
+        self._validate_assignment_target(
+            roster, assignment.assignment_date, data.employee_id, assignment.brand_process_id
+        )
+        if data.employee_id != assignment.employee_id:
+            existing = self.repo.get_assignment_by_key(
+                roster.id,
+                data.employee_id,
+                assignment.assignment_date,
+                assignment.brand_process_id,
+            )
+            if existing is not None:
+                raise ConflictError(
+                    f"Employee {data.employee_id} is already assigned to brand_process "
+                    f"{assignment.brand_process_id} on {assignment.assignment_date}."
+                )
+
+        try:
+            assignment.employee_id = data.employee_id
+            assignment.assignment_source = "MANUAL"
+            if data.notes is not None:
+                assignment.notes = data.notes
+            self.db.flush()
+            self._revalidate_and_persist(roster)
+            self.db.commit()
+            self.db.refresh(assignment)
+            return assignment
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def remove_assignment(self, roster_id: int, assignment_id: int) -> None:
+        roster = self._ensure_editable_draft(roster_id)
+        assignment = self.repo.get_assignment(assignment_id)
+        if assignment is None or assignment.roster_id != roster_id:
+            raise NotFoundError(
+                f"Assignment {assignment_id} not found in roster {roster_id}."
+            )
+
+        try:
+            self.db.delete(assignment)
+            self.db.flush()
+            self._revalidate_and_persist(roster)
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def _ensure_editable_draft(self, roster_id: int) -> Roster:
+        roster = self.get_roster(roster_id)
+        if roster.status != "DRAFT":
+            raise ConflictError(
+                f"Roster {roster_id} has status '{roster.status}' and cannot be edited directly. "
+                "Only DRAFT rosters can be modified."
+            )
+        return roster
+
+    def _validate_assignment_target(
+        self,
+        roster: Roster,
+        assignment_date: date,
+        employee_id: int,
+        brand_process_id: int,
+    ) -> None:
+        if assignment_date.year != roster.year or assignment_date.month != roster.month:
+            raise BusinessRuleError(
+                f"assignment_date {assignment_date} is outside roster period "
+                f"{roster.year}-{roster.month:02d}."
+            )
+        if self.db.get(Employee, employee_id) is None:
+            raise NotFoundError(f"Employee {employee_id} not found.")
+        if self.db.get(BrandProcess, brand_process_id) is None:
+            raise NotFoundError(f"BrandProcess {brand_process_id} not found.")
+
+    def _revalidate_and_persist(self, roster: Roster) -> None:
+        scheduling_input = self._build_scheduling_input(roster.year, roster.month)
+        bp_brand_map = {bp.brand_process_id: bp.brand_id for bp in scheduling_input.brand_processes}
+        current_assignments = self.repo.list_assignments(roster.id)
+
+        planned: list[PlannedAssignment] = []
+        for a in current_assignments:
+            brand_id = bp_brand_map.get(a.brand_process_id)
+            if brand_id is None:
+                bp = self.db.get(BrandProcess, a.brand_process_id)
+                brand_id = bp.brand_id if bp is not None else 0
+            planned.append(
+                PlannedAssignment(
+                    assignment_date=a.assignment_date,
+                    employee_id=a.employee_id,
+                    brand_process_id=a.brand_process_id,
+                    brand_id=brand_id,
+                )
+            )
+
+        validation_result = self.validator.validate(scheduling_input, planned)
+        self.repo.delete_conflicts_for_roster(roster.id)
+        for c in validation_result.conflicts:
+            self.db.add(
+                RosterConflict(
+                    roster_id=roster.id,
+                    conflict_date=c.conflict_date,
+                    brand_id=c.brand_id,
+                    brand_process_id=c.brand_process_id,
+                    employee_id=c.employee_id,
+                    conflict_type=c.conflict_type,
+                    severity=c.severity,
+                    reason=c.reason,
+                )
+            )
+        roster.has_blocking_conflicts = validation_result.has_blocking_conflicts
 
     def _build_scheduling_input(self, year: int, month: int) -> SchedulingInput:
         _, days_in_month = calendar.monthrange(year, month)
