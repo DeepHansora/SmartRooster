@@ -12,6 +12,7 @@ from app.api.routes.health import router as health_router
 from app.api.routes.leaves import router as leaves_router
 from app.api.routes.pods import router as pods_router
 from app.api.routes.processes import router as processes_router
+from app.api.routes.rosters import router as rosters_router
 from app.api.routes.ui import router as ui_router
 from app.services.exceptions import BusinessRuleError, ConflictError, NotFoundError
 
@@ -60,3 +61,4 @@ app.include_router(brand_processes_router)
 app.include_router(calendar_router)
 app.include_router(employees_router)
 app.include_router(leaves_router)
+app.include_router(rosters_router)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from app.models.calendar import BrandProcessOperatingDay
 from app.models.organization import Brand, BrandProcess, Pod, Process
 from app.repositories.organization import OrganizationRepository
 from app.schemas.organization import (
@@ -186,10 +187,24 @@ class OrganizationService:
             raise ConflictError(
                 f"Brand {data.brand_id} is already mapped to process {data.process_id}."
             )
-        bp = self.repo.create_brand_process(BrandProcess(**data.model_dump()))
-        self.db.commit()
-        self.db.refresh(bp)
-        return bp
+        try:
+            bp = self.repo.create_brand_process(BrandProcess(**data.model_dump()))
+            for day_of_week in range(7):
+                self.db.add(
+                    BrandProcessOperatingDay(
+                        brand_process_id=bp.id,
+                        day_of_week=day_of_week,
+                        is_operating=True,
+                        min_staff_override=None,
+                        max_staff_override=None,
+                    )
+                )
+            self.db.commit()
+            self.db.refresh(bp)
+            return bp
+        except Exception:
+            self.db.rollback()
+            raise
 
     def update_brand_process(
         self, brand_process_id: int, data: BrandProcessUpdate

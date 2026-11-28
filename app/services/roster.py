@@ -1,0 +1,360 @@
+"""Service layer for monthly roster generation, validation, and retrieval."""
+
+from __future__ import annotations
+
+import calendar
+from collections import defaultdict
+from datetime import date, timedelta
+
+from sqlalchemy.orm import Session
+
+from app.engine.scheduler import SchedulingEngine
+from app.engine.types import (
+    BrandProcessSpec,
+    BrandSpec,
+    EmployeePreferenceSpec,
+    EmployeeSkillSpec,
+    EmployeeSpec,
+    HolidayPolicySpec,
+    LeaveSpec,
+    OperatingDaySpec,
+    SchedulingInput,
+    WeeklyOffSpec,
+)
+from app.engine.validator import ValidationEngine
+from app.models.roster import Roster, RosterAssignment, RosterConflict
+from app.repositories.roster import RosterRepository
+from app.schemas.roster import RosterGenerateRequest
+from app.services.exceptions import BusinessRuleError, ConflictError, NotFoundError
+
+
+class RosterService:
+    """Orchestrates loading DB state, scheduling, validating, and persisting rosters."""
+
+    def __init__(
+        self,
+        db: Session,
+        *,
+        scheduler: SchedulingEngine | None = None,
+        validator: ValidationEngine | None = None,
+    ) -> None:
+        self.db = db
+        self.repo = RosterRepository(db)
+        self.scheduler = scheduler or SchedulingEngine()
+        self.validator = validator or ValidationEngine()
+
+    def generate_monthly_roster(self, data: RosterGenerateRequest) -> Roster:
+        latest = self.repo.get_latest_roster_for_period(data.year, data.month)
+        if latest is not None and not data.regenerate:
+            raise ConflictError(
+                f"Roster for {data.year}-{data.month:02d} already exists "
+                f"(version {latest.version}, status {latest.status}). "
+                "Set regenerate=true to create a new draft version."
+            )
+
+        scheduling_input = self._build_scheduling_input(data.year, data.month)
+        if not scheduling_input.brand_processes:
+            raise BusinessRuleError(
+                "Cannot generate roster: no active brand-processes are configured."
+            )
+
+        # 1. Deterministic generation
+        scheduling_result = self.scheduler.generate(scheduling_input)
+        # 2. Independent validation
+        validation_result = self.validator.validate(
+            scheduling_input, scheduling_result.assignments
+        )
+
+        # Determine version & parent lineage
+        if latest is None:
+            new_version = 1
+            parent_roster_id = None
+        else:
+            new_version = latest.version + 1
+            published = self.repo.get_published_roster_for_period(data.year, data.month)
+            parent_roster_id = published.id if published is not None else latest.id
+
+        try:
+            roster = Roster(
+                year=data.year,
+                month=data.month,
+                version=new_version,
+                status="DRAFT",
+                parent_roster_id=parent_roster_id,
+                has_blocking_conflicts=validation_result.has_blocking_conflicts,
+                generated_by=data.generated_by,
+                notes=data.notes,
+            )
+            self.db.add(roster)
+            self.db.flush()
+
+            for a in scheduling_result.assignments:
+                self.db.add(
+                    RosterAssignment(
+                        roster_id=roster.id,
+                        assignment_date=a.assignment_date,
+                        employee_id=a.employee_id,
+                        brand_process_id=a.brand_process_id,
+                        assignment_source="AUTO",
+                    )
+                )
+
+            for c in validation_result.conflicts:
+                self.db.add(
+                    RosterConflict(
+                        roster_id=roster.id,
+                        conflict_date=c.conflict_date,
+                        brand_id=c.brand_id,
+                        brand_process_id=c.brand_process_id,
+                        employee_id=c.employee_id,
+                        conflict_type=c.conflict_type,
+                        severity=c.severity,
+                        reason=c.reason,
+                    )
+                )
+
+            self.db.commit()
+            self.db.refresh(roster)
+            return roster
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def list_rosters(
+        self,
+        *,
+        year: int | None = None,
+        month: int | None = None,
+        status: str | None = None,
+    ) -> list[Roster]:
+        return self.repo.list_rosters(year=year, month=month, status=status)
+
+    def get_roster(self, roster_id: int) -> Roster:
+        roster = self.repo.get_roster(roster_id)
+        if roster is None:
+            raise NotFoundError(f"Roster {roster_id} not found.")
+        return roster
+
+    def get_roster_detail_counts(self, roster_id: int) -> tuple[int, int, int]:
+        assignments = self.repo.list_assignments(roster_id)
+        conflicts = self.repo.list_conflicts(roster_id)
+        errors = sum(1 for c in conflicts if c.severity == "ERROR")
+        warnings = sum(1 for c in conflicts if c.severity == "WARNING")
+        return len(assignments), errors, warnings
+
+    def list_assignments(
+        self,
+        roster_id: int,
+        *,
+        pod_id: int | None = None,
+        brand_id: int | None = None,
+        brand_process_id: int | None = None,
+        employee_id: int | None = None,
+    ) -> list[RosterAssignment]:
+        self.get_roster(roster_id)
+        return self.repo.list_assignments(
+            roster_id,
+            pod_id=pod_id,
+            brand_id=brand_id,
+            brand_process_id=brand_process_id,
+            employee_id=employee_id,
+        )
+
+    def list_conflicts(
+        self, roster_id: int, *, severity: str | None = None
+    ) -> list[RosterConflict]:
+        self.get_roster(roster_id)
+        return self.repo.list_conflicts(roster_id, severity=severity)
+
+    def _build_scheduling_input(self, year: int, month: int) -> SchedulingInput:
+        _, days_in_month = calendar.monthrange(year, month)
+        month_start = date(year, month, 1)
+        month_end = date(year, month, days_in_month)
+
+        brands = self.repo.load_active_brands()
+        active_brand_ids = {b.id for b in brands}
+        brand_specs = tuple(
+            BrandSpec(
+                brand_id=b.id,
+                code=b.code,
+                name=b.name,
+                resource_mode=b.resource_mode,  # type: ignore[arg-type]
+                is_active=b.is_active,
+            )
+            for b in brands
+        )
+
+        brand_processes = [
+            bp
+            for bp in self.repo.load_active_brand_processes()
+            if bp.brand_id in active_brand_ids
+        ]
+        active_bp_ids = {bp.id for bp in brand_processes}
+        bp_specs = tuple(
+            BrandProcessSpec(
+                brand_process_id=bp.id,
+                brand_id=bp.brand_id,
+                process_id=bp.process_id,
+                min_staff_required=bp.min_staff_required,
+                target_staff=bp.target_staff,
+                max_staff_allowed=bp.max_staff_allowed,
+                allow_multi_process_same_employee=bp.allow_multi_process_same_employee,
+                priority=bp.priority,
+                is_active=bp.is_active,
+            )
+            for bp in brand_processes
+        )
+
+        op_day_specs = tuple(
+            OperatingDaySpec(
+                brand_process_id=od.brand_process_id,
+                day_of_week=od.day_of_week,
+                is_operating=od.is_operating,
+                min_staff_override=od.min_staff_override,
+                max_staff_override=od.max_staff_override,
+            )
+            for od in self.repo.load_operating_days()
+            if od.brand_process_id in active_bp_ids
+        )
+
+        holidays = self.repo.load_holidays_in_range(month_start, month_end)
+        holiday_date_by_id = {h.id: h.holiday_date for h in holidays}
+        holiday_ids = list(holiday_date_by_id.keys())
+        public_holidays = frozenset(holiday_date_by_id.values())
+
+        brand_holiday_policies = {
+            (pol.brand_id, holiday_date_by_id[pol.public_holiday_id]): HolidayPolicySpec(
+                holiday_date=holiday_date_by_id[pol.public_holiday_id],
+                policy_type=pol.policy_type,  # type: ignore[arg-type]
+                reduced_min_staff=pol.reduced_min_staff,
+                reduced_max_staff=pol.reduced_max_staff,
+            )
+            for pol in self.repo.load_brand_holiday_policies(holiday_ids)
+            if pol.brand_id in active_brand_ids
+        }
+
+        bp_holiday_policies = {
+            (pol.brand_process_id, holiday_date_by_id[pol.public_holiday_id]): HolidayPolicySpec(
+                holiday_date=holiday_date_by_id[pol.public_holiday_id],
+                policy_type=pol.policy_type,  # type: ignore[arg-type]
+                reduced_min_staff=pol.reduced_min_staff,
+                reduced_max_staff=pol.reduced_max_staff,
+            )
+            for pol in self.repo.load_bp_holiday_policies(holiday_ids)
+            if pol.brand_process_id in active_bp_ids
+        }
+
+        employees = self.repo.load_active_employees()
+        active_emp_ids = {e.id for e in employees}
+        employee_specs = tuple(
+            EmployeeSpec(
+                employee_id=e.id,
+                employee_code=e.employee_code,
+                full_name=e.full_name,
+                allow_cross_brand_same_day=e.allow_cross_brand_same_day,
+                max_consecutive_work_days=e.max_consecutive_work_days,
+                is_active=e.is_active,
+            )
+            for e in employees
+        )
+
+        skill_specs = tuple(
+            EmployeeSkillSpec(
+                employee_id=sk.employee_id,
+                brand_process_id=sk.brand_process_id,
+                is_primary=sk.is_primary,
+                skill_rank=sk.skill_rank,
+                is_active=sk.is_active,
+            )
+            for sk in self.repo.load_active_skills()
+            if sk.employee_id in active_emp_ids and sk.brand_process_id in active_bp_ids
+        )
+
+        weekly_off_specs = tuple(
+            WeeklyOffSpec(
+                employee_id=wo.employee_id,
+                day_of_week=wo.day_of_week,
+                effective_from=wo.effective_from,
+                effective_to=wo.effective_to,
+            )
+            for wo in self.repo.load_weekly_offs()
+            if wo.employee_id in active_emp_ids
+        )
+
+        leave_specs = tuple(
+            LeaveSpec(
+                employee_id=lv.employee_id,
+                start_date=lv.start_date,
+                end_date=lv.end_date,
+                status=lv.status,  # type: ignore[arg-type]
+                leave_type=lv.leave_type,
+            )
+            for lv in self.repo.load_leaves_in_range(month_start, month_end)
+            if lv.employee_id in active_emp_ids
+        )
+
+        pref_specs = tuple(
+            EmployeePreferenceSpec(
+                employee_id=p.employee_id,
+                preferred_brand_id=p.preferred_brand_id,
+                preferred_off_day=p.preferred_off_day,
+                max_work_days_per_week_pref=p.max_work_days_per_week_pref,
+            )
+            for p in self.repo.load_preferences()
+            if p.employee_id in active_emp_ids
+        )
+
+        prior_streaks = self._compute_prior_month_streaks(year, month)
+
+        return SchedulingInput(
+            year=year,
+            month=month,
+            brands=brand_specs,
+            brand_processes=bp_specs,
+            employees=employee_specs,
+            operating_days=op_day_specs,
+            public_holidays=public_holidays,
+            brand_holiday_policies=brand_holiday_policies,
+            bp_holiday_policies=bp_holiday_policies,
+            skills=skill_specs,
+            weekly_offs=weekly_off_specs,
+            leaves=leave_specs,
+            preferences=pref_specs,
+            prior_consecutive_work_days=prior_streaks,
+        )
+
+    def _compute_prior_month_streaks(self, year: int, month: int) -> dict[int, int]:
+        """Compute trailing consecutive work-day streaks from the previous month's roster."""
+        if month == 1:
+            prev_year, prev_month = year - 1, 12
+        else:
+            prev_year, prev_month = year, month - 1
+
+        if prev_year < 2020:
+            return {}
+
+        prev_roster = self.repo.get_published_roster_for_period(prev_year, prev_month)
+        if prev_roster is None:
+            return {}
+
+        _, prev_days = calendar.monthrange(prev_year, prev_month)
+        prev_end = date(prev_year, prev_month, prev_days)
+        window_start = prev_end - timedelta(days=13)  # max_consecutive_work_days <= 14
+
+        rows = self.repo.list_assignment_dates_for_roster(
+            prev_roster.id, from_date=window_start, to_date=prev_end
+        )
+        dates_by_emp: dict[int, set[date]] = defaultdict(set)
+        for emp_id, worked_date in rows:
+            dates_by_emp[emp_id].add(worked_date)
+
+        streaks: dict[int, int] = {}
+        for emp_id, worked_dates in dates_by_emp.items():
+            streak = 0
+            cursor = prev_end
+            while cursor in worked_dates:
+                streak += 1
+                cursor -= timedelta(days=1)
+            if streak > 0:
+                streaks[emp_id] = streak
+        return streaks
