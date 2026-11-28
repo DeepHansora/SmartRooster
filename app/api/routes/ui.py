@@ -39,6 +39,7 @@ from app.schemas.roster import (
     RosterAssignmentCreate,
     RosterAssignmentReplace,
     RosterGenerateRequest,
+    RosterPublishRequest,
 )
 from app.schemas.organization import (
     BrandCreate,
@@ -1520,6 +1521,7 @@ def roster_detail_page(
     _, days_in_month = calendar.monthrange(roster.year, roster.month)
     period_start = date(roster.year, roster.month, 1).isoformat()
     period_end = date(roster.year, roster.month, days_in_month).isoformat()
+    version_history = svc.list_rosters_for_period(roster.year, roster.month)
 
     return templates.TemplateResponse(
         request,
@@ -1528,6 +1530,7 @@ def roster_detail_page(
             "active_nav": "rosters",
             "roster": roster,
             "is_editable": roster.status == "DRAFT",
+            "version_history": version_history,
             "assignment_count": assignment_count,
             "error_count": error_count,
             "warning_count": warning_count,
@@ -1674,5 +1677,42 @@ def delete_roster_assignment_form(
     try:
         RosterService(db).remove_assignment(roster_id, assignment_id)
         return _redirect(target, success="Assignment removed and roster revalidated.")
+    except (DomainError, ValidationError, ValueError) as exc:
+        return _redirect(target, error=_friendly_error(exc))
+
+
+@router.post("/rosters/{roster_id}/publish")
+def publish_roster_form(
+    roster_id: int,
+    published_by: str = Form(default="Operations Manager"),
+    filter_pod_id: str | None = Form(default=None),
+    filter_brand_id: str | None = Form(default=None),
+    filter_bp_id: str | None = Form(default=None),
+    filter_emp_id: str | None = Form(default=None),
+    a_page: str | None = Form(default=None),
+    a_page_size: str | None = Form(default=None),
+    c_page: str | None = Form(default=None),
+    c_page_size: str | None = Form(default=None),
+    tab: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    target = _roster_filter_path(
+        roster_id,
+        filter_pod_id,
+        filter_brand_id,
+        filter_bp_id,
+        filter_emp_id,
+        a_page,
+        a_page_size,
+        c_page,
+        c_page_size,
+        tab,
+    )
+    try:
+        RosterService(db).publish_roster(
+            roster_id,
+            RosterPublishRequest(published_by=_opt_str(published_by) or "Operations Manager"),
+        )
+        return _redirect(target, success="Roster published successfully.")
     except (DomainError, ValidationError, ValueError) as exc:
         return _redirect(target, error=_friendly_error(exc))

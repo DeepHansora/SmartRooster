@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import calendar
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.engine.scheduler import SchedulingEngine
@@ -31,6 +32,7 @@ from app.schemas.roster import (
     RosterAssignmentCreate,
     RosterAssignmentReplace,
     RosterGenerateRequest,
+    RosterPublishRequest,
 )
 from app.services.exceptions import BusinessRuleError, ConflictError, NotFoundError
 
@@ -135,6 +137,9 @@ class RosterService:
         status: str | None = None,
     ) -> list[Roster]:
         return self.repo.list_rosters(year=year, month=month, status=status)
+
+    def list_rosters_for_period(self, year: int, month: int) -> list[Roster]:
+        return self.repo.list_rosters_for_period(year, month)
 
     def list_rosters_paginated(
         self,
@@ -312,6 +317,55 @@ class RosterService:
             self.db.rollback()
             raise
 
+    # --- Publishing & Approval ---
+    def publish_roster(
+        self, roster_id: int, data: RosterPublishRequest | None = None
+    ) -> Roster:
+        payload = data or RosterPublishRequest()
+        try:
+            roster = self.repo.get_roster_for_update(roster_id)
+            if roster is None:
+                raise NotFoundError(f"Roster {roster_id} not found.")
+            if roster.status != "DRAFT":
+                raise ConflictError(
+                    f"Roster {roster_id} has status '{roster.status}' and cannot be published. "
+                    "Only DRAFT rosters can be published."
+                )
+
+            # Independently revalidate and persist latest conflict state before publish gate
+            self._revalidate_and_persist(roster)
+            self.db.flush()
+            _, error_count, warning_count = self.repo.get_roster_detail_counts(roster.id)
+            if error_count > 0:
+                self.db.commit()
+                raise ConflictError(
+                    f"Cannot publish roster {roster_id}: {error_count} blocking ERROR "
+                    f"conflict(s) and {warning_count} WARNING(s) exist."
+                )
+
+            prev_published = self.repo.get_published_roster_for_period_for_update(
+                roster.year, roster.month
+            )
+            if prev_published is not None and prev_published.id != roster.id:
+                prev_published.status = "ARCHIVED"
+                self.db.flush()
+
+            roster.status = "PUBLISHED"
+            roster.published_by = payload.published_by
+            roster.published_at = datetime.now(timezone.utc)
+            self.db.commit()
+            self.db.refresh(roster)
+            return roster
+        except (NotFoundError, ConflictError):
+            raise
+        except IntegrityError as exc:
+            self.db.rollback()
+            raise ConflictError(
+                f"Cannot publish roster {roster_id} due to a concurrent publish conflict."
+            ) from exc
+        except Exception:
+            self.db.rollback()
+            raise
     def _ensure_editable_draft(self, roster_id: int) -> Roster:
         roster = self.get_roster(roster_id)
         if roster.status != "DRAFT":

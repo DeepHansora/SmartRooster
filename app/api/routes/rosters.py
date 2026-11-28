@@ -1,6 +1,6 @@
 """FastAPI routes for monthly roster generation and retrieval."""
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Body, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -19,6 +19,7 @@ from app.schemas.roster import (
     RosterConflictResponse,
     RosterDetailResponse,
     RosterGenerateRequest,
+    RosterPublishRequest,
     RosterResponse,
     RosterStatus,
 )
@@ -199,3 +200,12 @@ def remove_roster_assignment(
     roster_id: int, assignment_id: int, db: Session = Depends(get_db)
 ) -> None:
     RosterService(db).remove_assignment(roster_id, assignment_id)
+
+
+@router.post("/{roster_id}/publish", response_model=RosterResponse)
+def publish_roster(
+    roster_id: int,
+    data: RosterPublishRequest = Body(default_factory=RosterPublishRequest),
+    db: Session = Depends(get_db),
+) -> RosterResponse:
+    return RosterService(db).publish_roster(roster_id, data)

@@ -3,7 +3,37 @@
 {% block page_title %}Roster: {{ roster.year }}-{{ "%02d"|format(roster.month) }} (v{{ roster.version }}){% endblock %}
 
 {% block header_actions %}
-<a href="/rosters" class="btn btn-outline-secondary btn-sm">Back to Rosters</a>
+<div class="d-flex align-items-center gap-2">
+    {% if is_editable %}
+        {% if error_count == 0 %}
+        <form method="post" action="/rosters/{{ roster.id }}/publish" class="d-inline-flex align-items-center gap-2"
+              data-confirm="Publishing this roster will make it read-only and archive any previously published roster for {{ roster.year }}-{{ '%02d'|format(roster.month) }}. Continue?">
+            <input type="hidden" name="filter_pod_id" value="{{ selected_pod_id or '' }}">
+            <input type="hidden" name="filter_brand_id" value="{{ selected_brand_id or '' }}">
+            <input type="hidden" name="filter_bp_id" value="{{ selected_bp_id or '' }}">
+            <input type="hidden" name="filter_emp_id" value="{{ selected_emp_id or '' }}">
+            <input type="hidden" name="a_page" value="{{ a_pag.page }}">
+            <input type="hidden" name="a_page_size" value="{{ a_pag.page_size }}">
+            <input type="hidden" name="c_page" value="{{ c_pag.page }}">
+            <input type="hidden" name="c_page_size" value="{{ c_pag.page_size }}">
+            <input type="hidden" name="tab" value="{{ active_tab }}" class="sr-active-tab-input">
+            <input type="text" name="published_by" value="Operations Manager" class="form-control form-control-sm" style="width: 170px;" required>
+            <button type="submit" class="btn btn-success btn-sm">
+                <i class="bi bi-check2-circle me-1"></i>Publish Roster
+            </button>
+        </form>
+        {% else %}
+        <button type="button" class="btn btn-secondary btn-sm" disabled title="Resolve all ERROR conflicts before publishing">
+            <i class="bi bi-lock-fill me-1"></i>Publish Blocked ({{ error_count }} Errors)
+        </button>
+        <a href="/rosters/{{ roster.id }}?pod_id={{ selected_pod_id or '' }}&brand_id={{ selected_brand_id or '' }}&brand_process_id={{ selected_bp_id or '' }}&employee_id={{ selected_emp_id or '' }}&a_page={{ a_pag.page }}&a_page_size={{ a_pag.page_size }}&c_page={{ c_pag.page }}&c_page_size={{ c_pag.page_size }}&tab=conflicts"
+           class="btn btn-outline-danger btn-sm">
+            View Conflicts ({{ error_count }})
+        </a>
+        {% endif %}
+    {% endif %}
+    <a href="/rosters" class="btn btn-outline-secondary btn-sm">Back to Rosters</a>
+</div>
 {% endblock %}
 
 {% block content %}
@@ -65,7 +95,28 @@
 {% if not is_editable %}
 <div class="alert alert-info py-2 small mb-4">
     <i class="bi bi-lock-fill me-1"></i>
-    This roster has status <strong>{{ roster.status }}</strong> and is read-only. Edits are only permitted on <strong>DRAFT</strong> rosters.
+    This roster has status <strong>{{ roster.status }}</strong> and is read-only.
+    {% if roster.status == "PUBLISHED" and roster.published_by %}
+        Published by <strong>{{ roster.published_by }}</strong>{% if roster.published_at %} on {{ roster.published_at.strftime("%Y-%m-%d %H:%M") }}{% endif %}.
+    {% endif %}
+    Edits are only permitted on <strong>DRAFT</strong> rosters.
+</div>
+{% endif %}
+
+{% if version_history and version_history|length > 1 %}
+<div class="sr-card p-3 mb-4">
+    <h2 class="h6 fw-semibold mb-2">Version History ({{ roster.year }}-{{ "%02d"|format(roster.month) }})</h2>
+    <div class="d-flex flex-wrap gap-2">
+        {% for ver in version_history %}
+        <a href="/rosters/{{ ver.id }}"
+           class="btn btn-sm {% if ver.id == roster.id %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+            v{{ ver.version }} ({{ ver.status }})
+            {% if ver.parent_roster_id %}
+                <span class="opacity-75">← parent #{{ ver.parent_roster_id }}</span>
+            {% endif %}
+        </a>
+        {% endfor %}
+    </div>
 </div>
 {% endif %}
 

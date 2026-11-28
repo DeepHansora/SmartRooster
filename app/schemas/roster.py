@@ -82,3 +82,9 @@ class RosterAssignmentCreate(BaseModel):
 class RosterAssignmentReplace(BaseModel):
     employee_id: int
     notes: str | None = None
+
+
+class RosterPublishRequest(BaseModel):
+    published_by: str = Field(
+        default="Operations Manager", min_length=1, max_length=120
+    )

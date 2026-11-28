@@ -34,6 +34,11 @@ class RosterRepository:
     def get_roster(self, roster_id: int) -> Roster | None:
         return self.db.get(Roster, roster_id)
 
+    def get_roster_for_update(self, roster_id: int) -> Roster | None:
+        return self.db.scalar(
+            select(Roster).where(Roster.id == roster_id).with_for_update()
+        )
+
     def get_latest_roster_for_period(self, year: int, month: int) -> Roster | None:
         return self.db.scalar(
             select(Roster)
@@ -48,6 +53,28 @@ class RosterRepository:
                 Roster.month == month,
                 Roster.status == "PUBLISHED",
             )
+        )
+
+    def get_published_roster_for_period_for_update(
+        self, year: int, month: int
+    ) -> Roster | None:
+        return self.db.scalar(
+            select(Roster)
+            .where(
+                Roster.year == year,
+                Roster.month == month,
+                Roster.status == "PUBLISHED",
+            )
+            .with_for_update()
+        )
+
+    def list_rosters_for_period(self, year: int, month: int) -> list[Roster]:
+        return list(
+            self.db.scalars(
+                select(Roster)
+                .where(Roster.year == year, Roster.month == month)
+                .order_by(Roster.version.desc())
+            ).all()
         )
 
     def _rosters_stmt(
