@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import delete, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.orm import Session
+
+from app.repositories.pagination import paginate_select
 
 from app.models.calendar import (
     BrandHolidayPolicy,
@@ -48,13 +50,13 @@ class RosterRepository:
             )
         )
 
-    def list_rosters(
+    def _rosters_stmt(
         self,
         *,
         year: int | None = None,
         month: int | None = None,
         status: str | None = None,
-    ) -> list[Roster]:
+    ) -> Select[tuple[Roster]]:
         stmt = select(Roster).order_by(
             Roster.year.desc(), Roster.month.desc(), Roster.version.desc()
         )
@@ -64,10 +66,56 @@ class RosterRepository:
             stmt = stmt.where(Roster.month == month)
         if status is not None:
             stmt = stmt.where(Roster.status == status)
-        return list(self.db.scalars(stmt).all())
+        return stmt
+
+    def list_rosters(
+        self,
+        *,
+        year: int | None = None,
+        month: int | None = None,
+        status: str | None = None,
+    ) -> list[Roster]:
+        return list(
+            self.db.scalars(
+                self._rosters_stmt(year=year, month=month, status=status)
+            ).all()
+        )
+
+    def list_rosters_paginated(
+        self,
+        *,
+        year: int | None = None,
+        month: int | None = None,
+        status: str | None = None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[Roster], int]:
+        return paginate_select(
+            self.db,
+            self._rosters_stmt(year=year, month=month, status=status),
+            page=page,
+            page_size=page_size,
+        )
+
+    def get_roster_detail_counts(self, roster_id: int) -> tuple[int, int, int]:
+        assignment_count = int(
+            self.db.scalar(
+                select(func.count(RosterAssignment.id)).where(
+                    RosterAssignment.roster_id == roster_id
+                )
+            )
+            or 0
+        )
+        conflict_rows = self.db.execute(
+            select(RosterConflict.severity, func.count(RosterConflict.id))
+            .where(RosterConflict.roster_id == roster_id)
+            .group_by(RosterConflict.severity)
+        ).all()
+        counts_by_sev = {sev: int(cnt) for sev, cnt in conflict_rows}
+        return assignment_count, counts_by_sev.get("ERROR", 0), counts_by_sev.get("WARNING", 0)
 
     # --- Assignments & Conflicts ---
-    def list_assignments(
+    def _assignments_stmt(
         self,
         roster_id: int,
         *,
@@ -75,7 +123,7 @@ class RosterRepository:
         brand_id: int | None = None,
         brand_process_id: int | None = None,
         employee_id: int | None = None,
-    ) -> list[RosterAssignment]:
+    ) -> Select[tuple[RosterAssignment]]:
         stmt = (
             select(RosterAssignment)
             .where(RosterAssignment.roster_id == roster_id)
@@ -97,11 +145,56 @@ class RosterRepository:
             stmt = stmt.where(RosterAssignment.brand_process_id == brand_process_id)
         if employee_id is not None:
             stmt = stmt.where(RosterAssignment.employee_id == employee_id)
-        return list(self.db.scalars(stmt).all())
+        return stmt
 
-    def list_conflicts(
+    def list_assignments(
+        self,
+        roster_id: int,
+        *,
+        pod_id: int | None = None,
+        brand_id: int | None = None,
+        brand_process_id: int | None = None,
+        employee_id: int | None = None,
+    ) -> list[RosterAssignment]:
+        return list(
+            self.db.scalars(
+                self._assignments_stmt(
+                    roster_id,
+                    pod_id=pod_id,
+                    brand_id=brand_id,
+                    brand_process_id=brand_process_id,
+                    employee_id=employee_id,
+                )
+            ).all()
+        )
+
+    def list_assignments_paginated(
+        self,
+        roster_id: int,
+        *,
+        pod_id: int | None = None,
+        brand_id: int | None = None,
+        brand_process_id: int | None = None,
+        employee_id: int | None = None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[RosterAssignment], int]:
+        return paginate_select(
+            self.db,
+            self._assignments_stmt(
+                roster_id,
+                pod_id=pod_id,
+                brand_id=brand_id,
+                brand_process_id=brand_process_id,
+                employee_id=employee_id,
+            ),
+            page=page,
+            page_size=page_size,
+        )
+
+    def _conflicts_stmt(
         self, roster_id: int, *, severity: str | None = None
-    ) -> list[RosterConflict]:
+    ) -> Select[tuple[RosterConflict]]:
         stmt = (
             select(RosterConflict)
             .where(RosterConflict.roster_id == roster_id)
@@ -114,7 +207,29 @@ class RosterRepository:
         )
         if severity is not None:
             stmt = stmt.where(RosterConflict.severity == severity)
-        return list(self.db.scalars(stmt).all())
+        return stmt
+
+    def list_conflicts(
+        self, roster_id: int, *, severity: str | None = None
+    ) -> list[RosterConflict]:
+        return list(
+            self.db.scalars(self._conflicts_stmt(roster_id, severity=severity)).all()
+        )
+
+    def list_conflicts_paginated(
+        self,
+        roster_id: int,
+        *,
+        severity: str | None = None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[RosterConflict], int]:
+        return paginate_select(
+            self.db,
+            self._conflicts_stmt(roster_id, severity=severity),
+            page=page,
+            page_size=page_size,
+        )
 
     def get_assignment(self, assignment_id: int) -> RosterAssignment | None:
         return self.db.get(RosterAssignment, assignment_id)

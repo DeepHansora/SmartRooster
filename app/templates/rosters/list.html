@@ -54,7 +54,7 @@
     <!-- Existing Rosters -->
     <div class="col-lg-8">
         <div class="sr-card p-3">
-            <h2 class="h6 fw-semibold mb-3">Monthly Rosters ({{ roster_rows|length }})</h2>
+            <h2 class="h6 fw-semibold mb-3">Monthly Rosters ({{ pag.total_count if pag else roster_rows|length }})</h2>
             {% if roster_rows %}
             <div class="table-responsive">
                 <table class="table table-sm table-hover align-middle mb-0">
@@ -120,6 +120,7 @@
                 No monthly rosters generated yet. Use the form on the left to generate your first draft roster.
             </div>
             {% endif %}
+            {% include "partials/pagination.html" %}
         </div>
     </div>
 </div>

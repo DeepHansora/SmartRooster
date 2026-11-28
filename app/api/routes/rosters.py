@@ -4,6 +4,13 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.schemas.pagination import (
+    DEFAULT_ROSTER_DETAIL_PAGE_SIZE,
+    DEFAULT_ROSTER_LIST_PAGE_SIZE,
+    PaginatedResponse,
+    compute_total_pages,
+    resolve_api_pagination,
+)
 from app.schemas.roster import (
     ConflictSeverity,
     RosterAssignmentCreate,
@@ -31,14 +38,32 @@ def generate_monthly_roster(
     return RosterService(db).generate_monthly_roster(data)
 
 
-@router.get("", response_model=list[RosterResponse])
+@router.get("", response_model=list[RosterResponse] | PaginatedResponse[RosterResponse])
 def list_rosters(
     year: int | None = Query(default=None, ge=2020, le=2100),
     month: int | None = Query(default=None, ge=1, le=12),
     status_filter: RosterStatus | None = Query(default=None, alias="status"),
+    page: int | None = Query(default=None, ge=1),
+    page_size: int | None = Query(default=None, ge=1, le=50),
     db: Session = Depends(get_db),
-) -> list[RosterResponse]:
-    return RosterService(db).list_rosters(year=year, month=month, status=status_filter)
+) -> list[RosterResponse] | PaginatedResponse[RosterResponse]:
+    svc = RosterService(db)
+    pag = resolve_api_pagination(
+        page, page_size, default_page_size=DEFAULT_ROSTER_LIST_PAGE_SIZE
+    )
+    if pag is None:
+        return svc.list_rosters(year=year, month=month, status=status_filter)
+    eff_page, eff_size = pag
+    items, total = svc.list_rosters_paginated(
+        year=year, month=month, status=status_filter, page=eff_page, page_size=eff_size
+    )
+    return PaginatedResponse(
+        items=items,
+        total_count=total,
+        page=eff_page,
+        page_size=eff_size,
+        total_pages=compute_total_pages(total, eff_size),
+    )
 
 
 @router.get("/{roster_id}", response_model=RosterDetailResponse)
@@ -67,31 +92,79 @@ def get_roster(roster_id: int, db: Session = Depends(get_db)) -> RosterDetailRes
     )
 
 
-@router.get("/{roster_id}/assignments", response_model=list[RosterAssignmentResponse])
+@router.get(
+    "/{roster_id}/assignments",
+    response_model=list[RosterAssignmentResponse] | PaginatedResponse[RosterAssignmentResponse],
+)
 def list_roster_assignments(
     roster_id: int,
     pod_id: int | None = Query(default=None),
     brand_id: int | None = Query(default=None),
     brand_process_id: int | None = Query(default=None),
     employee_id: int | None = Query(default=None),
+    page: int | None = Query(default=None, ge=1),
+    page_size: int | None = Query(default=None, ge=1, le=50),
     db: Session = Depends(get_db),
-) -> list[RosterAssignmentResponse]:
-    return RosterService(db).list_assignments(
+) -> list[RosterAssignmentResponse] | PaginatedResponse[RosterAssignmentResponse]:
+    svc = RosterService(db)
+    pag = resolve_api_pagination(
+        page, page_size, default_page_size=DEFAULT_ROSTER_DETAIL_PAGE_SIZE
+    )
+    if pag is None:
+        return svc.list_assignments(
+            roster_id,
+            pod_id=pod_id,
+            brand_id=brand_id,
+            brand_process_id=brand_process_id,
+            employee_id=employee_id,
+        )
+    eff_page, eff_size = pag
+    items, total = svc.list_assignments_paginated(
         roster_id,
         pod_id=pod_id,
         brand_id=brand_id,
         brand_process_id=brand_process_id,
         employee_id=employee_id,
+        page=eff_page,
+        page_size=eff_size,
+    )
+    return PaginatedResponse(
+        items=items,
+        total_count=total,
+        page=eff_page,
+        page_size=eff_size,
+        total_pages=compute_total_pages(total, eff_size),
     )
 
 
-@router.get("/{roster_id}/conflicts", response_model=list[RosterConflictResponse])
+@router.get(
+    "/{roster_id}/conflicts",
+    response_model=list[RosterConflictResponse] | PaginatedResponse[RosterConflictResponse],
+)
 def list_roster_conflicts(
     roster_id: int,
     severity: ConflictSeverity | None = Query(default=None),
+    page: int | None = Query(default=None, ge=1),
+    page_size: int | None = Query(default=None, ge=1, le=50),
     db: Session = Depends(get_db),
-) -> list[RosterConflictResponse]:
-    return RosterService(db).list_conflicts(roster_id, severity=severity)
+) -> list[RosterConflictResponse] | PaginatedResponse[RosterConflictResponse]:
+    svc = RosterService(db)
+    pag = resolve_api_pagination(
+        page, page_size, default_page_size=DEFAULT_ROSTER_DETAIL_PAGE_SIZE
+    )
+    if pag is None:
+        return svc.list_conflicts(roster_id, severity=severity)
+    eff_page, eff_size = pag
+    items, total = svc.list_conflicts_paginated(
+        roster_id, severity=severity, page=eff_page, page_size=eff_size
+    )
+    return PaginatedResponse(
+        items=items,
+        total_count=total,
+        page=eff_page,
+        page_size=eff_size,
+        total_pages=compute_total_pages(total, eff_size),
+    )
 
 
 @router.post(

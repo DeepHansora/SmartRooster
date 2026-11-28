@@ -64,8 +64,12 @@
     <div class="col-lg-8">
         <div class="sr-card p-3">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                <h2 class="h6 fw-semibold mb-0">Brands ({{ brands|length }})</h2>
+                <h2 class="h6 fw-semibold mb-0">Brands ({{ pag.total_count if pag else brands|length }})</h2>
                 <form method="get" action="/brands" class="d-flex gap-2" data-no-disable>
+                    {% if pag %}
+                    <input type="hidden" name="page" value="1">
+                    <input type="hidden" name="page_size" value="{{ pag.page_size }}">
+                    {% endif %}
                     <select name="pod_id" class="form-select form-select-sm" onchange="this.form.submit()">
                         <option value="">All Pods</option>
                         {% for pod in pods %}
@@ -126,6 +130,7 @@
             {% else %}
             <p class="text-muted small mb-0">No brands found for the selected filter.</p>
             {% endif %}
+            {% include "partials/pagination.html" %}
         </div>
     </div>
 </div>

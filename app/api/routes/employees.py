@@ -18,18 +18,43 @@ from app.schemas.employee import (
     WeeklyOffCreate,
     WeeklyOffResponse,
 )
+from app.schemas.pagination import (
+    DEFAULT_MASTER_PAGE_SIZE,
+    PaginatedResponse,
+    compute_total_pages,
+    resolve_api_pagination,
+)
 from app.services.employee import EmployeeService
 
 router = APIRouter(prefix="/api/employees", tags=["Employees"])
 
 
-@router.get("", response_model=list[EmployeeResponse])
+@router.get("", response_model=list[EmployeeResponse] | PaginatedResponse[EmployeeResponse])
 def list_employees(
     pod_id: int | None = Query(default=None),
     active_only: bool = Query(default=False),
+    q: str | None = Query(default=None),
+    page: int | None = Query(default=None, ge=1),
+    page_size: int | None = Query(default=None, ge=1, le=50),
     db: Session = Depends(get_db),
-) -> list[EmployeeResponse]:
-    return EmployeeService(db).list_employees(pod_id=pod_id, active_only=active_only)
+) -> list[EmployeeResponse] | PaginatedResponse[EmployeeResponse]:
+    svc = EmployeeService(db)
+    pag = resolve_api_pagination(
+        page, page_size, default_page_size=DEFAULT_MASTER_PAGE_SIZE
+    )
+    if pag is None:
+        return svc.list_employees(pod_id=pod_id, active_only=active_only, q=q)
+    eff_page, eff_size = pag
+    items, total = svc.list_employees_paginated(
+        pod_id=pod_id, active_only=active_only, q=q, page=eff_page, page_size=eff_size
+    )
+    return PaginatedResponse(
+        items=items,
+        total_count=total,
+        page=eff_page,
+        page_size=eff_size,
+        total_pages=compute_total_pages(total, eff_size),
+    )
 
 
 @router.post("", response_model=EmployeeResponse, status_code=status.HTTP_201_CREATED)

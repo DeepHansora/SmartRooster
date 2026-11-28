@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.organization import Brand, BrandProcess, Pod, Process
+from app.repositories.pagination import paginate_select
 
 
 class OrganizationRepository:
@@ -21,11 +22,21 @@ class OrganizationRepository:
             select(Pod).where((Pod.code == code) | (Pod.name == name))
         )
 
-    def list_pods(self, *, active_only: bool = False) -> list[Pod]:
+    def _pods_stmt(self, *, active_only: bool = False) -> Select[tuple[Pod]]:
         stmt = select(Pod).order_by(Pod.id)
         if active_only:
             stmt = stmt.where(Pod.is_active.is_(True))
-        return list(self.db.scalars(stmt).all())
+        return stmt
+
+    def list_pods(self, *, active_only: bool = False) -> list[Pod]:
+        return list(self.db.scalars(self._pods_stmt(active_only=active_only)).all())
+
+    def list_pods_paginated(
+        self, *, active_only: bool = False, page: int, page_size: int
+    ) -> tuple[list[Pod], int]:
+        return paginate_select(
+            self.db, self._pods_stmt(active_only=active_only), page=page, page_size=page_size
+        )
 
     def create_pod(self, pod: Pod) -> Pod:
         self.db.add(pod)
@@ -42,15 +53,37 @@ class OrganizationRepository:
             select(Brand).where((Brand.code == code) | (Brand.name == name))
         )
 
-    def list_brands(
+    def _brands_stmt(
         self, *, pod_id: int | None = None, active_only: bool = False
-    ) -> list[Brand]:
+    ) -> Select[tuple[Brand]]:
         stmt = select(Brand).order_by(Brand.id)
         if pod_id is not None:
             stmt = stmt.where(Brand.pod_id == pod_id)
         if active_only:
             stmt = stmt.where(Brand.is_active.is_(True))
-        return list(self.db.scalars(stmt).all())
+        return stmt
+
+    def list_brands(
+        self, *, pod_id: int | None = None, active_only: bool = False
+    ) -> list[Brand]:
+        return list(
+            self.db.scalars(self._brands_stmt(pod_id=pod_id, active_only=active_only)).all()
+        )
+
+    def list_brands_paginated(
+        self,
+        *,
+        pod_id: int | None = None,
+        active_only: bool = False,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[Brand], int]:
+        return paginate_select(
+            self.db,
+            self._brands_stmt(pod_id=pod_id, active_only=active_only),
+            page=page,
+            page_size=page_size,
+        )
 
     def create_brand(self, brand: Brand) -> Brand:
         self.db.add(brand)
@@ -67,11 +100,24 @@ class OrganizationRepository:
             select(Process).where((Process.code == code) | (Process.name == name))
         )
 
-    def list_processes(self, *, active_only: bool = False) -> list[Process]:
+    def _processes_stmt(self, *, active_only: bool = False) -> Select[tuple[Process]]:
         stmt = select(Process).order_by(Process.id)
         if active_only:
             stmt = stmt.where(Process.is_active.is_(True))
-        return list(self.db.scalars(stmt).all())
+        return stmt
+
+    def list_processes(self, *, active_only: bool = False) -> list[Process]:
+        return list(self.db.scalars(self._processes_stmt(active_only=active_only)).all())
+
+    def list_processes_paginated(
+        self, *, active_only: bool = False, page: int, page_size: int
+    ) -> tuple[list[Process], int]:
+        return paginate_select(
+            self.db,
+            self._processes_stmt(active_only=active_only),
+            page=page,
+            page_size=page_size,
+        )
 
     def create_process(self, process: Process) -> Process:
         self.db.add(process)
@@ -97,13 +143,13 @@ class OrganizationRepository:
             )
         )
 
-    def list_brand_processes(
+    def _brand_processes_stmt(
         self,
         *,
         brand_id: int | None = None,
         process_id: int | None = None,
         active_only: bool = False,
-    ) -> list[BrandProcess]:
+    ) -> Select[tuple[BrandProcess]]:
         stmt = select(BrandProcess).order_by(BrandProcess.priority, BrandProcess.id)
         if brand_id is not None:
             stmt = stmt.where(BrandProcess.brand_id == brand_id)
@@ -111,7 +157,40 @@ class OrganizationRepository:
             stmt = stmt.where(BrandProcess.process_id == process_id)
         if active_only:
             stmt = stmt.where(BrandProcess.is_active.is_(True))
-        return list(self.db.scalars(stmt).all())
+        return stmt
+
+    def list_brand_processes(
+        self,
+        *,
+        brand_id: int | None = None,
+        process_id: int | None = None,
+        active_only: bool = False,
+    ) -> list[BrandProcess]:
+        return list(
+            self.db.scalars(
+                self._brand_processes_stmt(
+                    brand_id=brand_id, process_id=process_id, active_only=active_only
+                )
+            ).all()
+        )
+
+    def list_brand_processes_paginated(
+        self,
+        *,
+        brand_id: int | None = None,
+        process_id: int | None = None,
+        active_only: bool = False,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[BrandProcess], int]:
+        return paginate_select(
+            self.db,
+            self._brand_processes_stmt(
+                brand_id=brand_id, process_id=process_id, active_only=active_only
+            ),
+            page=page,
+            page_size=page_size,
+        )
 
     def create_brand_process(self, bp: BrandProcess) -> BrandProcess:
         self.db.add(bp)

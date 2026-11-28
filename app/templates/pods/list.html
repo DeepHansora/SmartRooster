@@ -45,7 +45,7 @@
 
     <div class="col-lg-8">
         <div class="sr-card p-3">
-            <h2 class="h6 fw-semibold mb-3">All Pods ({{ pods|length }})</h2>
+            <h2 class="h6 fw-semibold mb-3">All Pods ({{ pag.total_count if pag else pods|length }})</h2>
             {% if pods %}
             <div class="table-responsive">
                 <table class="table table-sm table-hover align-middle mb-0">
@@ -88,6 +88,7 @@
             {% else %}
             <p class="text-muted small mb-0">No pods created yet.</p>
             {% endif %}
+            {% include "partials/pagination.html" %}
         </div>
     </div>
 </div>

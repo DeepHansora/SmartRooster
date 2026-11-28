@@ -72,6 +72,11 @@
 <!-- Filters -->
 <div class="sr-card p-3 mb-4">
     <form method="get" action="/rosters/{{ roster.id }}" class="row g-2 align-items-end" data-no-disable>
+        <input type="hidden" name="a_page" value="1">
+        <input type="hidden" name="a_page_size" value="{{ a_pag.page_size }}">
+        <input type="hidden" name="c_page" value="{{ c_pag.page }}">
+        <input type="hidden" name="c_page_size" value="{{ c_pag.page_size }}">
+        <input type="hidden" name="tab" value="{{ active_tab }}" class="sr-active-tab-input">
         <div class="col-md-2">
             <label class="form-label small fw-medium mb-1">Pod</label>
             <select name="pod_id" class="form-select form-select-sm">
@@ -120,12 +125,14 @@
 <!-- Tabs -->
 <ul class="nav nav-tabs mb-3" id="rosterTabs" role="tablist">
     <li class="nav-item" role="presentation">
-        <button class="nav-link active" id="assignments-tab" data-bs-toggle="tab" data-bs-target="#assignments-pane" type="button" role="tab">
-            Assignments <span class="badge text-bg-secondary ms-1">{{ assignments|length }}</span>
+        <button class="nav-link {% if active_tab == 'assignments' %}active{% endif %}" id="assignments-tab"
+                data-bs-toggle="tab" data-bs-target="#assignments-pane" data-tab-name="assignments" type="button" role="tab">
+            Assignments <span class="badge text-bg-secondary ms-1">{{ a_total }}</span>
         </button>
     </li>
     <li class="nav-item" role="presentation">
-        <button class="nav-link" id="conflicts-tab" data-bs-toggle="tab" data-bs-target="#conflicts-pane" type="button" role="tab">
+        <button class="nav-link {% if active_tab == 'conflicts' %}active{% endif %}" id="conflicts-tab"
+                data-bs-toggle="tab" data-bs-target="#conflicts-pane" data-tab-name="conflicts" type="button" role="tab">
             Conflicts &amp; Coverage
             {% if error_count > 0 %}
                 <span class="badge text-bg-danger ms-1">{{ error_count }}</span>
@@ -139,7 +146,7 @@
 
 <div class="tab-content">
     <!-- Assignments Tab -->
-    <div class="tab-pane fade show active" id="assignments-pane" role="tabpanel">
+    <div class="tab-pane fade {% if active_tab == 'assignments' %}show active{% endif %}" id="assignments-pane" role="tabpanel">
         {% if is_editable %}
         <div class="sr-card p-3 mb-4">
             <h2 class="h6 fw-semibold mb-3">Add Assignment</h2>
@@ -148,6 +155,11 @@
                 <input type="hidden" name="filter_brand_id" value="{{ selected_brand_id or '' }}">
                 <input type="hidden" name="filter_bp_id" value="{{ selected_bp_id or '' }}">
                 <input type="hidden" name="filter_emp_id" value="{{ selected_emp_id or '' }}">
+                <input type="hidden" name="a_page" value="{{ a_pag.page }}">
+                <input type="hidden" name="a_page_size" value="{{ a_pag.page_size }}">
+                <input type="hidden" name="c_page" value="{{ c_pag.page }}">
+                <input type="hidden" name="c_page_size" value="{{ c_pag.page_size }}">
+                <input type="hidden" name="tab" value="{{ active_tab }}" class="sr-active-tab-input">
                 <div class="col-md-2">
                     <label class="form-label small fw-medium mb-1">Date *</label>
                     <input type="date" name="assignment_date" class="form-control form-control-sm"
@@ -226,6 +238,11 @@
                                     <input type="hidden" name="filter_brand_id" value="{{ selected_brand_id or '' }}">
                                     <input type="hidden" name="filter_bp_id" value="{{ selected_bp_id or '' }}">
                                     <input type="hidden" name="filter_emp_id" value="{{ selected_emp_id or '' }}">
+                                    <input type="hidden" name="a_page" value="{{ a_pag.page }}">
+                                    <input type="hidden" name="a_page_size" value="{{ a_pag.page_size }}">
+                                    <input type="hidden" name="c_page" value="{{ c_pag.page }}">
+                                    <input type="hidden" name="c_page_size" value="{{ c_pag.page_size }}">
+                                    <input type="hidden" name="tab" value="{{ active_tab }}" class="sr-active-tab-input">
                                     <select name="employee_id" class="form-select form-select-sm" style="width: 170px;" required>
                                         {% for e in employees %}
                                         <option value="{{ e.id }}" {% if e.id == a.employee_id %}selected{% endif %}>
@@ -241,6 +258,11 @@
                                     <input type="hidden" name="filter_brand_id" value="{{ selected_brand_id or '' }}">
                                     <input type="hidden" name="filter_bp_id" value="{{ selected_bp_id or '' }}">
                                     <input type="hidden" name="filter_emp_id" value="{{ selected_emp_id or '' }}">
+                                    <input type="hidden" name="a_page" value="{{ a_pag.page }}">
+                                    <input type="hidden" name="a_page_size" value="{{ a_pag.page_size }}">
+                                    <input type="hidden" name="c_page" value="{{ c_pag.page }}">
+                                    <input type="hidden" name="c_page_size" value="{{ c_pag.page_size }}">
+                                    <input type="hidden" name="tab" value="{{ active_tab }}" class="sr-active-tab-input">
                                     <button type="submit" class="btn btn-outline-danger btn-sm">Remove</button>
                                 </form>
                             </td>
@@ -255,14 +277,15 @@
                 No assignments match the current filter criteria.
             </div>
             {% endif %}
+            {% with pag=a_pag %}{% include "partials/pagination.html" %}{% endwith %}
         </div>
     </div>
 
     <!-- Conflicts & Coverage Tab -->
-    <div class="tab-pane fade" id="conflicts-pane" role="tabpanel">
+    <div class="tab-pane fade {% if active_tab == 'conflicts' %}show active{% endif %}" id="conflicts-pane" role="tabpanel">
         <div class="sr-card p-3">
             <div class="d-flex justify-content-between align-items-center mb-3">
-                <h2 class="h6 fw-semibold mb-0">Validation Conflicts &amp; Coverage Gaps ({{ conflicts|length }})</h2>
+                <h2 class="h6 fw-semibold mb-0">Validation Conflicts &amp; Coverage Gaps ({{ c_total }})</h2>
             </div>
             {% if conflicts %}
             <div class="table-responsive">
@@ -304,7 +327,24 @@
                 <i class="bi bi-check-circle-fill me-1"></i>No conflicts or coverage gaps detected for this roster.
             </div>
             {% endif %}
+            {% with pag=c_pag %}{% include "partials/pagination.html" %}{% endwith %}
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("#rosterTabs button[data-tab-name]").forEach((btn) => {
+        btn.addEventListener("shown.bs.tab", () => {
+            const tabName = btn.getAttribute("data-tab-name");
+            document.querySelectorAll(".sr-active-tab-input").forEach((inp) => {
+                inp.value = tabName;
+            });
+            const url = new URL(window.location.href);
+            url.searchParams.set("tab", tabName);
+            window.history.replaceState({}, "", url.toString());
+        });
+    });
+});
+</script>
 {% endblock %}

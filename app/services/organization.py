@@ -29,6 +29,13 @@ class OrganizationService:
     def list_pods(self, *, active_only: bool = False) -> list[Pod]:
         return self.repo.list_pods(active_only=active_only)
 
+    def list_pods_paginated(
+        self, *, active_only: bool = False, page: int, page_size: int
+    ) -> tuple[list[Pod], int]:
+        return self.repo.list_pods_paginated(
+            active_only=active_only, page=page, page_size=page_size
+        )
+
     def get_pod(self, pod_id: int) -> Pod:
         pod = self.repo.get_pod(pod_id)
         if pod is None:
@@ -73,6 +80,18 @@ class OrganizationService:
         self, *, pod_id: int | None = None, active_only: bool = False
     ) -> list[Brand]:
         return self.repo.list_brands(pod_id=pod_id, active_only=active_only)
+
+    def list_brands_paginated(
+        self,
+        *,
+        pod_id: int | None = None,
+        active_only: bool = False,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[Brand], int]:
+        return self.repo.list_brands_paginated(
+            pod_id=pod_id, active_only=active_only, page=page, page_size=page_size
+        )
 
     def get_brand(self, brand_id: int) -> Brand:
         brand = self.repo.get_brand(brand_id)
@@ -119,6 +138,13 @@ class OrganizationService:
     # --- Processes ---
     def list_processes(self, *, active_only: bool = False) -> list[Process]:
         return self.repo.list_processes(active_only=active_only)
+
+    def list_processes_paginated(
+        self, *, active_only: bool = False, page: int, page_size: int
+    ) -> tuple[list[Process], int]:
+        return self.repo.list_processes_paginated(
+            active_only=active_only, page=page, page_size=page_size
+        )
 
     def get_process(self, process_id: int) -> Process:
         proc = self.repo.get_process(process_id)
@@ -169,6 +195,23 @@ class OrganizationService:
     ) -> list[BrandProcess]:
         return self.repo.list_brand_processes(
             brand_id=brand_id, process_id=process_id, active_only=active_only
+        )
+
+    def list_brand_processes_paginated(
+        self,
+        *,
+        brand_id: int | None = None,
+        process_id: int | None = None,
+        active_only: bool = False,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[BrandProcess], int]:
+        return self.repo.list_brand_processes_paginated(
+            brand_id=brand_id,
+            process_id=process_id,
+            active_only=active_only,
+            page=page,
+            page_size=page_size,
         )
 
     def get_brand_process(self, brand_process_id: int) -> BrandProcess:

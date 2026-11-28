@@ -37,9 +37,30 @@ class EmployeeService:
 
     # --- Profiles ---
     def list_employees(
-        self, *, pod_id: int | None = None, active_only: bool = False
+        self,
+        *,
+        pod_id: int | None = None,
+        active_only: bool = False,
+        q: str | None = None,
     ) -> list[Employee]:
-        return self.repo.list_employees(pod_id=pod_id, active_only=active_only)
+        return self.repo.list_employees(pod_id=pod_id, active_only=active_only, q=q)
+
+    def list_employees_paginated(
+        self,
+        *,
+        pod_id: int | None = None,
+        active_only: bool = False,
+        q: str | None = None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[Employee], int]:
+        return self.repo.list_employees_paginated(
+            pod_id=pod_id,
+            active_only=active_only,
+            q=q,
+            page=page,
+            page_size=page_size,
+        )
 
     def get_employee(self, employee_id: int) -> Employee:
         emp = self.repo.get_employee(employee_id)

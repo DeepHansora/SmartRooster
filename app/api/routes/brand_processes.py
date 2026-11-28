@@ -9,20 +9,51 @@ from app.schemas.organization import (
     BrandProcessResponse,
     BrandProcessUpdate,
 )
+from app.schemas.pagination import (
+    DEFAULT_MASTER_PAGE_SIZE,
+    PaginatedResponse,
+    compute_total_pages,
+    resolve_api_pagination,
+)
 from app.services.organization import OrganizationService
 
 router = APIRouter(prefix="/api/brand-processes", tags=["Brand Processes"])
 
 
-@router.get("", response_model=list[BrandProcessResponse])
+@router.get(
+    "",
+    response_model=list[BrandProcessResponse] | PaginatedResponse[BrandProcessResponse],
+)
 def list_brand_processes(
     brand_id: int | None = Query(default=None),
     process_id: int | None = Query(default=None),
     active_only: bool = Query(default=False),
+    page: int | None = Query(default=None, ge=1),
+    page_size: int | None = Query(default=None, ge=1, le=50),
     db: Session = Depends(get_db),
-) -> list[BrandProcessResponse]:
-    return OrganizationService(db).list_brand_processes(
-        brand_id=brand_id, process_id=process_id, active_only=active_only
+) -> list[BrandProcessResponse] | PaginatedResponse[BrandProcessResponse]:
+    svc = OrganizationService(db)
+    pag = resolve_api_pagination(
+        page, page_size, default_page_size=DEFAULT_MASTER_PAGE_SIZE
+    )
+    if pag is None:
+        return svc.list_brand_processes(
+            brand_id=brand_id, process_id=process_id, active_only=active_only
+        )
+    eff_page, eff_size = pag
+    items, total = svc.list_brand_processes_paginated(
+        brand_id=brand_id,
+        process_id=process_id,
+        active_only=active_only,
+        page=eff_page,
+        page_size=eff_size,
+    )
+    return PaginatedResponse(
+        items=items,
+        total_count=total,
+        page=eff_page,
+        page_size=eff_size,
+        total_pages=compute_total_pages(total, eff_size),
     )
 
 

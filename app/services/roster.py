@@ -136,6 +136,19 @@ class RosterService:
     ) -> list[Roster]:
         return self.repo.list_rosters(year=year, month=month, status=status)
 
+    def list_rosters_paginated(
+        self,
+        *,
+        year: int | None = None,
+        month: int | None = None,
+        status: str | None = None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[Roster], int]:
+        return self.repo.list_rosters_paginated(
+            year=year, month=month, status=status, page=page, page_size=page_size
+        )
+
     def get_roster(self, roster_id: int) -> Roster:
         roster = self.repo.get_roster(roster_id)
         if roster is None:
@@ -143,11 +156,7 @@ class RosterService:
         return roster
 
     def get_roster_detail_counts(self, roster_id: int) -> tuple[int, int, int]:
-        assignments = self.repo.list_assignments(roster_id)
-        conflicts = self.repo.list_conflicts(roster_id)
-        errors = sum(1 for c in conflicts if c.severity == "ERROR")
-        warnings = sum(1 for c in conflicts if c.severity == "WARNING")
-        return len(assignments), errors, warnings
+        return self.repo.get_roster_detail_counts(roster_id)
 
     def list_assignments(
         self,
@@ -167,11 +176,46 @@ class RosterService:
             employee_id=employee_id,
         )
 
+    def list_assignments_paginated(
+        self,
+        roster_id: int,
+        *,
+        pod_id: int | None = None,
+        brand_id: int | None = None,
+        brand_process_id: int | None = None,
+        employee_id: int | None = None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[RosterAssignment], int]:
+        self.get_roster(roster_id)
+        return self.repo.list_assignments_paginated(
+            roster_id,
+            pod_id=pod_id,
+            brand_id=brand_id,
+            brand_process_id=brand_process_id,
+            employee_id=employee_id,
+            page=page,
+            page_size=page_size,
+        )
+
     def list_conflicts(
         self, roster_id: int, *, severity: str | None = None
     ) -> list[RosterConflict]:
         self.get_roster(roster_id)
         return self.repo.list_conflicts(roster_id, severity=severity)
+
+    def list_conflicts_paginated(
+        self,
+        roster_id: int,
+        *,
+        severity: str | None = None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[RosterConflict], int]:
+        self.get_roster(roster_id)
+        return self.repo.list_conflicts_paginated(
+            roster_id, severity=severity, page=page, page_size=page_size
+        )
 
     # --- Manual Draft Editing & Revalidation ---
     def add_assignment(

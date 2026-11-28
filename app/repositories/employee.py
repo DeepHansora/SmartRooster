@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.employee import (
@@ -13,6 +13,7 @@ from app.models.employee import (
     EmployeePreference,
     EmployeeWeeklyOff,
 )
+from app.repositories.pagination import paginate_select
 
 
 class EmployeeRepository:
@@ -32,15 +33,56 @@ class EmployeeRepository:
             )
         )
 
-    def list_employees(
-        self, *, pod_id: int | None = None, active_only: bool = False
-    ) -> list[Employee]:
+    def _employees_stmt(
+        self,
+        *,
+        pod_id: int | None = None,
+        active_only: bool = False,
+        q: str | None = None,
+    ) -> Select[tuple[Employee]]:
         stmt = select(Employee).order_by(Employee.id)
         if pod_id is not None:
             stmt = stmt.where(Employee.pod_id == pod_id)
         if active_only:
             stmt = stmt.where(Employee.is_active.is_(True))
-        return list(self.db.scalars(stmt).all())
+        if q and q.strip():
+            pattern = f"%{q.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    Employee.full_name.ilike(pattern),
+                    Employee.employee_code.ilike(pattern),
+                )
+            )
+        return stmt
+
+    def list_employees(
+        self,
+        *,
+        pod_id: int | None = None,
+        active_only: bool = False,
+        q: str | None = None,
+    ) -> list[Employee]:
+        return list(
+            self.db.scalars(
+                self._employees_stmt(pod_id=pod_id, active_only=active_only, q=q)
+            ).all()
+        )
+
+    def list_employees_paginated(
+        self,
+        *,
+        pod_id: int | None = None,
+        active_only: bool = False,
+        q: str | None = None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[Employee], int]:
+        return paginate_select(
+            self.db,
+            self._employees_stmt(pod_id=pod_id, active_only=active_only, q=q),
+            page=page,
+            page_size=page_size,
+        )
 
     def create_employee(self, employee: Employee) -> Employee:
         self.db.add(employee)

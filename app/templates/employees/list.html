@@ -55,6 +55,10 @@
     <div class="col-lg-8">
         <div class="sr-card p-3">
             <form method="get" action="/employees" class="row g-2 align-items-center mb-3" data-no-disable>
+                {% if pag %}
+                <input type="hidden" name="page" value="1">
+                <input type="hidden" name="page_size" value="{{ pag.page_size }}">
+                {% endif %}
                 <div class="col-md-5">
                     <input type="text" name="q" class="form-control form-control-sm" placeholder="Search name or code..." value="{{ q or '' }}">
                 </div>
@@ -130,6 +134,7 @@
             {% else %}
             <p class="text-muted small mb-0">No employees match the current search/filter.</p>
             {% endif %}
+            {% include "partials/pagination.html" %}
         </div>
     </div>
 </div>

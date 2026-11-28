@@ -10,18 +10,42 @@ from app.schemas.leave import (
     LeaveRequestResponse,
     LeaveStatus,
 )
+from app.schemas.pagination import (
+    DEFAULT_MASTER_PAGE_SIZE,
+    PaginatedResponse,
+    compute_total_pages,
+    resolve_api_pagination,
+)
 from app.services.leave import LeaveService
 
 router = APIRouter(prefix="/api/leaves", tags=["Leaves"])
 
 
-@router.get("", response_model=list[LeaveRequestResponse])
+@router.get("", response_model=list[LeaveRequestResponse] | PaginatedResponse[LeaveRequestResponse])
 def list_leaves(
     employee_id: int | None = Query(default=None),
     status_filter: LeaveStatus | None = Query(default=None, alias="status"),
+    page: int | None = Query(default=None, ge=1),
+    page_size: int | None = Query(default=None, ge=1, le=50),
     db: Session = Depends(get_db),
-) -> list[LeaveRequestResponse]:
-    return LeaveService(db).list_leaves(employee_id=employee_id, status=status_filter)
+) -> list[LeaveRequestResponse] | PaginatedResponse[LeaveRequestResponse]:
+    svc = LeaveService(db)
+    pag = resolve_api_pagination(
+        page, page_size, default_page_size=DEFAULT_MASTER_PAGE_SIZE
+    )
+    if pag is None:
+        return svc.list_leaves(employee_id=employee_id, status=status_filter)
+    eff_page, eff_size = pag
+    items, total = svc.list_leaves_paginated(
+        employee_id=employee_id, status=status_filter, page=eff_page, page_size=eff_size
+    )
+    return PaginatedResponse(
+        items=items,
+        total_count=total,
+        page=eff_page,
+        page_size=eff_size,
+        total_pages=compute_total_pages(total, eff_size),
+    )
 
 
 @router.post("", response_model=LeaveRequestResponse, status_code=status.HTTP_201_CREATED)

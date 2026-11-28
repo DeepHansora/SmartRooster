@@ -47,8 +47,12 @@
     <div class="col-lg-8">
         <div class="sr-card p-3">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                <h2 class="h6 fw-semibold mb-0">Leave Requests ({{ leaves|length }})</h2>
+                <h2 class="h6 fw-semibold mb-0">Leave Requests ({{ pag.total_count if pag else leaves|length }})</h2>
                 <form method="get" action="/leaves" class="d-flex gap-2" data-no-disable>
+                    {% if pag %}
+                    <input type="hidden" name="page" value="1">
+                    <input type="hidden" name="page_size" value="{{ pag.page_size }}">
+                    {% endif %}
                     <select name="status" class="form-select form-select-sm" onchange="this.form.submit()">
                         <option value="">All Statuses</option>
                         {% for st in ["PENDING", "APPROVED", "REJECTED", "CANCELLED"] %}
@@ -121,6 +125,7 @@
             {% else %}
             <p class="text-muted small mb-0">No leave requests found.</p>
             {% endif %}
+            {% include "partials/pagination.html" %}
         </div>
     </div>
 </div>

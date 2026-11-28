@@ -27,6 +27,14 @@ from app.schemas.employee import (
     WeeklyOffCreate,
 )
 from app.schemas.leave import LeaveDecision, LeaveRequestCreate
+from app.schemas.pagination import (
+    DEFAULT_MASTER_PAGE_SIZE,
+    DEFAULT_ROSTER_DETAIL_PAGE_SIZE,
+    DEFAULT_ROSTER_LIST_PAGE_SIZE,
+    clamp_ui_page,
+    compute_total_pages,
+    normalize_ui_page_size,
+)
 from app.schemas.roster import (
     RosterAssignmentCreate,
     RosterAssignmentReplace,
@@ -97,6 +105,48 @@ def _friendly_error(exc: Exception) -> str:
     return str(exc)
 
 
+def _build_pagination_ctx(
+    *,
+    base_url: str,
+    page: int,
+    page_size: int,
+    total_count: int,
+    extra_params: dict[str, str] | None = None,
+    page_param: str = "page",
+    size_param: str = "page_size",
+) -> dict:
+    total_pages = compute_total_pages(total_count, page_size)
+    eff_page = clamp_ui_page(page, total_pages)
+    clean_extra = {k: v for k, v in (extra_params or {}).items() if v != ""}
+
+    def _url_for(p: int) -> str:
+        params = {**clean_extra, page_param: str(p), size_param: str(page_size)}
+        return f"{base_url}?{urlencode(params)}"
+
+    start_idx = (eff_page - 1) * page_size + 1 if total_count > 0 else 0
+    end_idx = min(eff_page * page_size, total_count)
+
+    window_start = max(1, eff_page - 2)
+    window_end = min(total_pages, eff_page + 2)
+    page_links = [{"num": p, "url": _url_for(p)} for p in range(window_start, window_end + 1)]
+
+    return {
+        "base_url": base_url,
+        "page": eff_page,
+        "page_size": page_size,
+        "total_count": total_count,
+        "total_pages": total_pages,
+        "start_idx": start_idx,
+        "end_idx": end_idx,
+        "extra_params": clean_extra,
+        "page_param": page_param,
+        "size_param": size_param,
+        "prev_url": _url_for(eff_page - 1) if eff_page > 1 else None,
+        "next_url": _url_for(eff_page + 1) if eff_page < total_pages else None,
+        "page_links": page_links,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Dashboard
 # ---------------------------------------------------------------------------
@@ -154,12 +204,25 @@ def dashboard(
 def pods_page(
     request: Request,
     edit_id: int | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int | None = Query(default=None),
     success: str | None = Query(default=None),
     error: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     org = OrganizationService(db)
-    pods = org.list_pods()
+    eff_size = normalize_ui_page_size(page_size, DEFAULT_MASTER_PAGE_SIZE)
+    pods, total_count = org.list_pods_paginated(page=page, page_size=eff_size)
+    total_pages = compute_total_pages(total_count, eff_size)
+    eff_page = clamp_ui_page(page, total_pages)
+    if eff_page != page:
+        pods, total_count = org.list_pods_paginated(page=eff_page, page_size=eff_size)
+    pag = _build_pagination_ctx(
+        base_url="/pods",
+        page=eff_page,
+        page_size=eff_size,
+        total_count=total_count,
+    )
     edit_pod = None
     if edit_id is not None:
         try:
@@ -172,6 +235,7 @@ def pods_page(
         {
             "active_nav": "pods",
             "pods": pods,
+            "pag": pag,
             "edit_pod": edit_pod,
             "success": success,
             "error": error,
@@ -236,14 +300,32 @@ def brands_page(
     request: Request,
     pod_id: str | None = Query(default=None),
     edit_id: int | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int | None = Query(default=None),
     success: str | None = Query(default=None),
     error: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     org = OrganizationService(db)
     selected_pod_id = _opt_int(pod_id)
+    eff_size = normalize_ui_page_size(page_size, DEFAULT_MASTER_PAGE_SIZE)
     pods = org.list_pods()
-    brands = org.list_brands(pod_id=selected_pod_id)
+    brands, total_count = org.list_brands_paginated(
+        pod_id=selected_pod_id, page=page, page_size=eff_size
+    )
+    total_pages = compute_total_pages(total_count, eff_size)
+    eff_page = clamp_ui_page(page, total_pages)
+    if eff_page != page:
+        brands, total_count = org.list_brands_paginated(
+            pod_id=selected_pod_id, page=eff_page, page_size=eff_size
+        )
+    pag = _build_pagination_ctx(
+        base_url="/brands",
+        page=eff_page,
+        page_size=eff_size,
+        total_count=total_count,
+        extra_params={"pod_id": str(selected_pod_id)} if selected_pod_id is not None else {},
+    )
     edit_brand = None
     if edit_id is not None:
         try:
@@ -257,6 +339,7 @@ def brands_page(
             "active_nav": "brands",
             "pods": pods,
             "brands": brands,
+            "pag": pag,
             "pod_names": {p.id: p.name for p in pods},
             "selected_pod_id": selected_pod_id,
             "edit_brand": edit_brand,
@@ -330,12 +413,25 @@ def deactivate_brand_form(brand_id: int, db: Session = Depends(get_db)) -> Redir
 def processes_page(
     request: Request,
     edit_id: int | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int | None = Query(default=None),
     success: str | None = Query(default=None),
     error: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     org = OrganizationService(db)
-    processes = org.list_processes()
+    eff_size = normalize_ui_page_size(page_size, DEFAULT_MASTER_PAGE_SIZE)
+    processes, total_count = org.list_processes_paginated(page=page, page_size=eff_size)
+    total_pages = compute_total_pages(total_count, eff_size)
+    eff_page = clamp_ui_page(page, total_pages)
+    if eff_page != page:
+        processes, total_count = org.list_processes_paginated(page=eff_page, page_size=eff_size)
+    pag = _build_pagination_ctx(
+        base_url="/processes",
+        page=eff_page,
+        page_size=eff_size,
+        total_count=total_count,
+    )
     edit_process = None
     if edit_id is not None:
         try:
@@ -348,6 +444,7 @@ def processes_page(
         {
             "active_nav": "processes",
             "processes": processes,
+            "pag": pag,
             "edit_process": edit_process,
             "success": success,
             "error": error,
@@ -413,6 +510,8 @@ def brand_processes_page(
     brand_id: str | None = Query(default=None),
     process_id: str | None = Query(default=None),
     edit_id: int | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int | None = Query(default=None),
     success: str | None = Query(default=None),
     error: str | None = Query(default=None),
     db: Session = Depends(get_db),
@@ -420,9 +519,30 @@ def brand_processes_page(
     org = OrganizationService(db)
     sel_brand = _opt_int(brand_id)
     sel_proc = _opt_int(process_id)
+    eff_size = normalize_ui_page_size(page_size, DEFAULT_MASTER_PAGE_SIZE)
     brands = org.list_brands()
     processes = org.list_processes()
-    bps = org.list_brand_processes(brand_id=sel_brand, process_id=sel_proc)
+    bps, total_count = org.list_brand_processes_paginated(
+        brand_id=sel_brand, process_id=sel_proc, page=page, page_size=eff_size
+    )
+    total_pages = compute_total_pages(total_count, eff_size)
+    eff_page = clamp_ui_page(page, total_pages)
+    if eff_page != page:
+        bps, total_count = org.list_brand_processes_paginated(
+            brand_id=sel_brand, process_id=sel_proc, page=eff_page, page_size=eff_size
+        )
+    extra = {}
+    if sel_brand is not None:
+        extra["brand_id"] = str(sel_brand)
+    if sel_proc is not None:
+        extra["process_id"] = str(sel_proc)
+    pag = _build_pagination_ctx(
+        base_url="/brand-processes",
+        page=eff_page,
+        page_size=eff_size,
+        total_count=total_count,
+        extra_params=extra,
+    )
     edit_bp = None
     if edit_id is not None:
         try:
@@ -437,6 +557,7 @@ def brand_processes_page(
             "brands": brands,
             "processes": processes,
             "brand_processes": bps,
+            "pag": pag,
             "brand_names": {b.id: b.name for b in brands},
             "process_names": {p.id: p.name for p in processes},
             "selected_brand_id": sel_brand,
@@ -522,6 +643,8 @@ def employees_page(
     q: str | None = Query(default=None),
     pod_id: str | None = Query(default=None),
     active_only: bool = Query(default=False),
+    page: int = Query(default=1, ge=1),
+    page_size: int | None = Query(default=None),
     success: str | None = Query(default=None),
     error: str | None = Query(default=None),
     db: Session = Depends(get_db),
@@ -529,15 +652,31 @@ def employees_page(
     org = OrganizationService(db)
     emp_svc = EmployeeService(db)
     sel_pod = _opt_int(pod_id)
+    eff_size = normalize_ui_page_size(page_size, DEFAULT_MASTER_PAGE_SIZE)
     pods = org.list_pods()
-    employees = emp_svc.list_employees(pod_id=sel_pod, active_only=active_only)
+    employees, total_count = emp_svc.list_employees_paginated(
+        pod_id=sel_pod, active_only=active_only, q=q, page=page, page_size=eff_size
+    )
+    total_pages = compute_total_pages(total_count, eff_size)
+    eff_page = clamp_ui_page(page, total_pages)
+    if eff_page != page:
+        employees, total_count = emp_svc.list_employees_paginated(
+            pod_id=sel_pod, active_only=active_only, q=q, page=eff_page, page_size=eff_size
+        )
+    extra = {}
     if q and q.strip():
-        needle = q.strip().lower()
-        employees = [
-            e
-            for e in employees
-            if needle in e.full_name.lower() or needle in e.employee_code.lower()
-        ]
+        extra["q"] = q.strip()
+    if sel_pod is not None:
+        extra["pod_id"] = str(sel_pod)
+    if active_only:
+        extra["active_only"] = "true"
+    pag = _build_pagination_ctx(
+        base_url="/employees",
+        page=eff_page,
+        page_size=eff_size,
+        total_count=total_count,
+        extra_params=extra,
+    )
     return templates.TemplateResponse(
         request,
         "employees/list.html",
@@ -546,6 +685,7 @@ def employees_page(
             "pods": pods,
             "pod_names": {p.id: p.name for p in pods},
             "employees": employees,
+            "pag": pag,
             "q": q,
             "selected_pod_id": sel_pod,
             "active_only": active_only,
@@ -1005,6 +1145,8 @@ def delete_bp_holiday_policy_form(
 def leaves_page(
     request: Request,
     status_filter: str | None = Query(default=None, alias="status"),
+    page: int = Query(default=1, ge=1),
+    page_size: int | None = Query(default=None),
     success: str | None = Query(default=None),
     error: str | None = Query(default=None),
     db: Session = Depends(get_db),
@@ -1012,8 +1154,24 @@ def leaves_page(
     emp_svc = EmployeeService(db)
     leave_svc = LeaveService(db)
     sel_status = _opt_str(status_filter)
+    eff_size = normalize_ui_page_size(page_size, DEFAULT_MASTER_PAGE_SIZE)
     employees = emp_svc.list_employees()
-    leaves = leave_svc.list_leaves(status=sel_status)
+    leaves, total_count = leave_svc.list_leaves_paginated(
+        status=sel_status, page=page, page_size=eff_size
+    )
+    total_pages = compute_total_pages(total_count, eff_size)
+    eff_page = clamp_ui_page(page, total_pages)
+    if eff_page != page:
+        leaves, total_count = leave_svc.list_leaves_paginated(
+            status=sel_status, page=eff_page, page_size=eff_size
+        )
+    pag = _build_pagination_ctx(
+        base_url="/leaves",
+        page=eff_page,
+        page_size=eff_size,
+        total_count=total_count,
+        extra_params={"status": sel_status} if sel_status else {},
+    )
     return templates.TemplateResponse(
         request,
         "leaves/list.html",
@@ -1022,6 +1180,7 @@ def leaves_page(
             "employees": employees,
             "employee_names": {e.id: e.full_name for e in employees},
             "leaves": leaves,
+            "pag": pag,
             "selected_status": sel_status,
             "success": success,
             "error": error,
@@ -1117,6 +1276,11 @@ def _roster_filter_path(
     brand_id: str | None = None,
     bp_id: str | None = None,
     emp_id: str | None = None,
+    a_page: str | None = None,
+    a_page_size: str | None = None,
+    c_page: str | None = None,
+    c_page_size: str | None = None,
+    tab: str | None = None,
 ) -> str:
     params = {}
     if _opt_int(pod_id) is not None:
@@ -1127,6 +1291,16 @@ def _roster_filter_path(
         params["brand_process_id"] = str(_opt_int(bp_id))
     if _opt_int(emp_id) is not None:
         params["employee_id"] = str(_opt_int(emp_id))
+    if _opt_int(a_page) is not None:
+        params["a_page"] = str(_opt_int(a_page))
+    if _opt_int(a_page_size) is not None:
+        params["a_page_size"] = str(_opt_int(a_page_size))
+    if _opt_int(c_page) is not None:
+        params["c_page"] = str(_opt_int(c_page))
+    if _opt_int(c_page_size) is not None:
+        params["c_page_size"] = str(_opt_int(c_page_size))
+    if tab in ("assignments", "conflicts"):
+        params["tab"] = tab
     qs = urlencode(params)
     return f"/rosters/{roster_id}?{qs}" if qs else f"/rosters/{roster_id}"
 
@@ -1134,12 +1308,25 @@ def _roster_filter_path(
 @router.get("/rosters", response_class=HTMLResponse)
 def rosters_page(
     request: Request,
+    page: int = Query(default=1, ge=1),
+    page_size: int | None = Query(default=None),
     success: str | None = Query(default=None),
     error: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     svc = RosterService(db)
-    rosters = svc.list_rosters()
+    eff_size = normalize_ui_page_size(page_size, DEFAULT_ROSTER_LIST_PAGE_SIZE)
+    rosters, total_count = svc.list_rosters_paginated(page=page, page_size=eff_size)
+    total_pages = compute_total_pages(total_count, eff_size)
+    eff_page = clamp_ui_page(page, total_pages)
+    if eff_page != page:
+        rosters, total_count = svc.list_rosters_paginated(page=eff_page, page_size=eff_size)
+    pag = _build_pagination_ctx(
+        base_url="/rosters",
+        page=eff_page,
+        page_size=eff_size,
+        total_count=total_count,
+    )
     roster_rows = []
     for r in rosters:
         assignment_count, error_count, warning_count = svc.get_roster_detail_counts(r.id)
@@ -1158,6 +1345,7 @@ def rosters_page(
         {
             "active_nav": "rosters",
             "roster_rows": roster_rows,
+            "pag": pag,
             "months": MONTHS,
             "default_year": today.year,
             "default_month": today.month,
@@ -1202,6 +1390,11 @@ def roster_detail_page(
     brand_id: str | None = Query(default=None),
     brand_process_id: str | None = Query(default=None),
     employee_id: str | None = Query(default=None),
+    a_page: int = Query(default=1, ge=1),
+    a_page_size: int | None = Query(default=None),
+    c_page: int = Query(default=1, ge=1),
+    c_page_size: int | None = Query(default=None),
+    tab: str = Query(default="assignments"),
     success: str | None = Query(default=None),
     error: str | None = Query(default=None),
     db: Session = Depends(get_db),
@@ -1219,16 +1412,83 @@ def roster_detail_page(
     sel_brand = _opt_int(brand_id)
     sel_bp = _opt_int(brand_process_id)
     sel_emp = _opt_int(employee_id)
+    active_tab = tab if tab in ("assignments", "conflicts") else "assignments"
+
+    a_eff_size = normalize_ui_page_size(a_page_size, DEFAULT_ROSTER_DETAIL_PAGE_SIZE)
+    c_eff_size = normalize_ui_page_size(c_page_size, DEFAULT_ROSTER_DETAIL_PAGE_SIZE)
 
     assignment_count, error_count, warning_count = svc.get_roster_detail_counts(roster_id)
-    assignments = svc.list_assignments(
+
+    assignments, a_total = svc.list_assignments_paginated(
         roster_id,
         pod_id=sel_pod,
         brand_id=sel_brand,
         brand_process_id=sel_bp,
         employee_id=sel_emp,
+        page=a_page,
+        page_size=a_eff_size,
     )
-    conflicts = svc.list_conflicts(roster_id)
+    a_total_pages = compute_total_pages(a_total, a_eff_size)
+    a_eff_page = clamp_ui_page(a_page, a_total_pages)
+    if a_eff_page != a_page:
+        assignments, a_total = svc.list_assignments_paginated(
+            roster_id,
+            pod_id=sel_pod,
+            brand_id=sel_brand,
+            brand_process_id=sel_bp,
+            employee_id=sel_emp,
+            page=a_eff_page,
+            page_size=a_eff_size,
+        )
+
+    conflicts, c_total = svc.list_conflicts_paginated(
+        roster_id, page=c_page, page_size=c_eff_size
+    )
+    c_total_pages = compute_total_pages(c_total, c_eff_size)
+    c_eff_page = clamp_ui_page(c_page, c_total_pages)
+    if c_eff_page != c_page:
+        conflicts, c_total = svc.list_conflicts_paginated(
+            roster_id, page=c_eff_page, page_size=c_eff_size
+        )
+
+    shared_filters: dict[str, str] = {}
+    if sel_pod is not None:
+        shared_filters["pod_id"] = str(sel_pod)
+    if sel_brand is not None:
+        shared_filters["brand_id"] = str(sel_brand)
+    if sel_bp is not None:
+        shared_filters["brand_process_id"] = str(sel_bp)
+    if sel_emp is not None:
+        shared_filters["employee_id"] = str(sel_emp)
+
+    a_pag = _build_pagination_ctx(
+        base_url=f"/rosters/{roster_id}",
+        page=a_eff_page,
+        page_size=a_eff_size,
+        total_count=a_total,
+        extra_params={
+            **shared_filters,
+            "c_page": str(c_eff_page),
+            "c_page_size": str(c_eff_size),
+            "tab": "assignments",
+        },
+        page_param="a_page",
+        size_param="a_page_size",
+    )
+    c_pag = _build_pagination_ctx(
+        base_url=f"/rosters/{roster_id}",
+        page=c_eff_page,
+        page_size=c_eff_size,
+        total_count=c_total,
+        extra_params={
+            **shared_filters,
+            "a_page": str(a_eff_page),
+            "a_page_size": str(a_eff_size),
+            "tab": "conflicts",
+        },
+        page_param="c_page",
+        size_param="c_page_size",
+    )
 
     pods = org.list_pods()
     brands = org.list_brands()
@@ -1273,6 +1533,11 @@ def roster_detail_page(
             "warning_count": warning_count,
             "assignments": assignments,
             "conflicts": conflicts,
+            "a_pag": a_pag,
+            "c_pag": c_pag,
+            "a_total": a_total,
+            "c_total": c_total,
+            "active_tab": active_tab,
             "pods": pods,
             "brands": brands,
             "brand_processes": brand_processes,
@@ -1305,10 +1570,24 @@ def add_roster_assignment_form(
     filter_brand_id: str | None = Form(default=None),
     filter_bp_id: str | None = Form(default=None),
     filter_emp_id: str | None = Form(default=None),
+    a_page: str | None = Form(default=None),
+    a_page_size: str | None = Form(default=None),
+    c_page: str | None = Form(default=None),
+    c_page_size: str | None = Form(default=None),
+    tab: str | None = Form(default=None),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     target = _roster_filter_path(
-        roster_id, filter_pod_id, filter_brand_id, filter_bp_id, filter_emp_id
+        roster_id,
+        filter_pod_id,
+        filter_brand_id,
+        filter_bp_id,
+        filter_emp_id,
+        a_page,
+        a_page_size,
+        c_page,
+        c_page_size,
+        tab,
     )
     try:
         RosterService(db).add_assignment(
@@ -1335,10 +1614,24 @@ def replace_roster_assignment_form(
     filter_brand_id: str | None = Form(default=None),
     filter_bp_id: str | None = Form(default=None),
     filter_emp_id: str | None = Form(default=None),
+    a_page: str | None = Form(default=None),
+    a_page_size: str | None = Form(default=None),
+    c_page: str | None = Form(default=None),
+    c_page_size: str | None = Form(default=None),
+    tab: str | None = Form(default=None),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     target = _roster_filter_path(
-        roster_id, filter_pod_id, filter_brand_id, filter_bp_id, filter_emp_id
+        roster_id,
+        filter_pod_id,
+        filter_brand_id,
+        filter_bp_id,
+        filter_emp_id,
+        a_page,
+        a_page_size,
+        c_page,
+        c_page_size,
+        tab,
     )
     try:
         RosterService(db).replace_assignment_employee(
@@ -1359,10 +1652,24 @@ def delete_roster_assignment_form(
     filter_brand_id: str | None = Form(default=None),
     filter_bp_id: str | None = Form(default=None),
     filter_emp_id: str | None = Form(default=None),
+    a_page: str | None = Form(default=None),
+    a_page_size: str | None = Form(default=None),
+    c_page: str | None = Form(default=None),
+    c_page_size: str | None = Form(default=None),
+    tab: str | None = Form(default=None),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     target = _roster_filter_path(
-        roster_id, filter_pod_id, filter_brand_id, filter_bp_id, filter_emp_id
+        roster_id,
+        filter_pod_id,
+        filter_brand_id,
+        filter_bp_id,
+        filter_emp_id,
+        a_page,
+        a_page_size,
+        c_page,
+        c_page_size,
+        tab,
     )
     try:
         RosterService(db).remove_assignment(roster_id, assignment_id)

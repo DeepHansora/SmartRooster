@@ -24,6 +24,21 @@ class LeaveService:
     ) -> list[LeaveRequest]:
         return self.repo.list_leaves(employee_id=employee_id, status=status)
 
+    def list_leaves_paginated(
+        self,
+        *,
+        employee_id: int | None = None,
+        status: str | None = None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[LeaveRequest], int]:
+        return self.repo.list_leaves_paginated(
+            employee_id=employee_id,
+            status=status,
+            page=page,
+            page_size=page_size,
+        )
+
     def get_leave(self, leave_id: int) -> LeaveRequest:
         leave = self.repo.get_leave(leave_id)
         if leave is None:

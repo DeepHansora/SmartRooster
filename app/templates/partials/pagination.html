@@ -1,0 +1,44 @@
+{% if pag %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-2 border-top">
+    <div class="small text-muted">
+        {% if pag.total_count == 0 %}
+            Showing 0 of 0 records
+        {% else %}
+            Showing {{ pag.start_idx }}&ndash;{{ pag.end_idx }} of {{ pag.total_count }} records
+        {% endif %}
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <form method="get" action="{{ pag.base_url }}" class="d-flex align-items-center gap-1" data-no-disable>
+            {% for k, v in pag.extra_params.items() %}
+            <input type="hidden" name="{{ k }}" value="{{ v }}">
+            {% endfor %}
+            <input type="hidden" name="{{ pag.page_param }}" value="1">
+            <label class="small text-muted mb-0">Rows:</label>
+            <select name="{{ pag.size_param }}" class="form-select form-select-sm" style="width: auto;" onchange="this.form.submit()">
+                {% for sz in [10, 20, 50] %}
+                <option value="{{ sz }}" {% if pag.page_size == sz %}selected{% endif %}>{{ sz }}</option>
+                {% endfor %}
+            </select>
+        </form>
+
+        {% if pag.total_pages > 1 %}
+        <nav aria-label="Pagination">
+            <ul class="pagination pagination-sm mb-0">
+                <li class="page-item {% if not pag.prev_url %}disabled{% endif %}">
+                    <a class="page-link" href="{{ pag.prev_url or '#' }}">Previous</a>
+                </li>
+                {% for link in pag.page_links %}
+                <li class="page-item {% if link.num == pag.page %}active{% endif %}">
+                    <a class="page-link" href="{{ link.url }}">{{ link.num }}</a>
+                </li>
+                {% endfor %}
+                <li class="page-item {% if not pag.next_url %}disabled{% endif %}">
+                    <a class="page-link" href="{{ pag.next_url or '#' }}">Next</a>
+                </li>
+            </ul>
+        </nav>
+        {% endif %}
+    </div>
+</div>
+{% endif %}

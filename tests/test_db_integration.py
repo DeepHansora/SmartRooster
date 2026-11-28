@@ -121,12 +121,12 @@ def test_partial_unique_index_only_one_published_roster_per_month(
     db_session: Session,
 ) -> None:
     """Database allows multiple DRAFTs for a month but at most one PUBLISHED roster."""
-    r1 = Roster(year=2026, month=11, version=1, status="PUBLISHED")
-    r2 = Roster(year=2026, month=11, version=2, status="DRAFT")
+    r1 = Roster(year=2099, month=11, version=1, status="PUBLISHED")
+    r2 = Roster(year=2099, month=11, version=2, status="DRAFT")
     db_session.add_all([r1, r2])
     db_session.flush()
 
-    r3 = Roster(year=2026, month=11, version=3, status="PUBLISHED")
+    r3 = Roster(year=2099, month=11, version=3, status="PUBLISHED")
     db_session.add(r3)
     with pytest.raises(IntegrityError):
         db_session.flush()
