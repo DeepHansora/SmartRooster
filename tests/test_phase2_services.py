@@ -5,9 +5,13 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.schemas.calendar import HolidayPolicyUpsert, PublicHolidayCreate
+from app.models.calendar import BrandProcessOperatingDay
+from app.models.organization import BrandProcess
+from app.schemas.calendar import HolidayPolicyUpsert, OperatingDayUpsert, PublicHolidayCreate
 from app.schemas.employee import (
     EmployeeCreate,
     EmployeePreferenceUpsert,
@@ -240,3 +244,80 @@ def test_leave_status_transitions(db_session: Session) -> None:
     # Missing leave raises NotFoundError
     with pytest.raises(NotFoundError):
         leave_svc.get_leave(99999999)
+
+
+def test_create_brand_process_initializes_seven_operating_days_and_edit_preserves_them(
+    db_session: Session,
+) -> None:
+    org = OrganizationService(db_session)
+    cal = CalendarService(db_session)
+
+    pod = org.create_pod(PodCreate(name="OpDay Pod", code="OPD-POD"))
+    brand = org.create_brand(
+        BrandCreate(
+            pod_id=pod.id,
+            name="OpDay Brand",
+            code="OPD-BRD",
+            resource_mode="SINGLE_RESOURCE",
+        )
+    )
+    proc = org.create_process(ProcessCreate(name="OpDay Proc", code="OPD-PRC"))
+    bp = org.create_brand_process(
+        BrandProcessCreate(brand_id=brand.id, process_id=proc.id)
+    )
+
+    op_days = cal.list_operating_days(bp.id)
+    assert len(op_days) == 7
+    assert [od.day_of_week for od in op_days] == list(range(7))
+    assert all(od.is_operating is True for od in op_days)
+    assert all(od.min_staff_override is None and od.max_staff_override is None for od in op_days)
+
+    # Customize Sunday (day 6) to closed, then edit BrandProcess -> Sunday must stay closed
+    cal.upsert_operating_day(bp.id, 6, OperatingDayUpsert(is_operating=False))
+    org.update_brand_process(bp.id, BrandProcessUpdate(priority=25))
+    updated_days = {od.day_of_week: od for od in cal.list_operating_days(bp.id)}
+    assert len(updated_days) == 7
+    assert updated_days[6].is_operating is False
+
+    # Duplicate operating day for same (brand_process_id, day_of_week) is rejected by DB
+    db_session.add(
+        BrandProcessOperatingDay(brand_process_id=bp.id, day_of_week=0, is_operating=True)
+    )
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+    db_session.rollback()
+
+
+def test_create_brand_process_rolls_back_atomically_on_failure(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    org = OrganizationService(db_session)
+    pod = org.create_pod(PodCreate(name="Rb Pod", code="RB-POD"))
+    brand = org.create_brand(
+        BrandCreate(
+            pod_id=pod.id,
+            name="Rb Brand",
+            code="RB-BRD",
+            resource_mode="SINGLE_RESOURCE",
+        )
+    )
+    proc = org.create_process(ProcessCreate(name="Rb Proc", code="RB-PRC"))
+
+    def _fail_commit() -> None:
+        raise RuntimeError("Simulated commit failure")
+
+    monkeypatch.setattr(db_session, "commit", _fail_commit)
+    with pytest.raises(RuntimeError, match="Simulated commit failure"):
+        org.create_brand_process(
+            BrandProcessCreate(brand_id=brand.id, process_id=proc.id)
+        )
+
+    assert (
+        db_session.scalar(
+            select(BrandProcess).where(
+                BrandProcess.brand_id == brand.id, BrandProcess.process_id == proc.id
+            )
+        )
+        is None
+    )
+
