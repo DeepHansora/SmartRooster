@@ -4,5 +4,7 @@ sqlalchemy
 psycopg[binary]
 pydantic-settings
 alembic
+jinja2
+python-multipart
 pytest
 httpx

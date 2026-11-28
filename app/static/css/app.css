@@ -1,0 +1,133 @@
+:root {
+    --sr-sidebar-width: 250px;
+    --sr-sidebar-bg: #111827;
+    --sr-sidebar-text: #d1d5db;
+    --sr-sidebar-active-bg: #1f2937;
+    --sr-accent: #2563eb;
+    --sr-bg: #f8fafc;
+}
+
+body {
+    background-color: var(--sr-bg);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: #1e293b;
+}
+
+.sr-wrapper {
+    display: flex;
+    min-height: 100vh;
+}
+
+.sr-sidebar {
+    width: var(--sr-sidebar-width);
+    background-color: var(--sr-sidebar-bg);
+    color: var(--sr-sidebar-text);
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.sr-brand {
+    padding: 1.25rem 1.25rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 1.15rem;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.sr-nav {
+    padding: 0.75rem 0.75rem;
+    flex: 1;
+}
+
+.sr-nav-link {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.55rem 0.85rem;
+    border-radius: 0.45rem;
+    color: var(--sr-sidebar-text);
+    text-decoration: none;
+    font-size: 0.92rem;
+    font-weight: 500;
+    margin-bottom: 0.2rem;
+}
+
+.sr-nav-link:hover {
+    background-color: rgba(255, 255, 255, 0.07);
+    color: #ffffff;
+}
+
+.sr-nav-link.active {
+    background-color: var(--sr-accent);
+    color: #ffffff;
+}
+
+.sr-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.sr-topbar {
+    background-color: #ffffff;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 0.85rem 1.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.sr-content {
+    padding: 1.5rem;
+    flex: 1;
+}
+
+.sr-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.5rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.sr-stat-card {
+    padding: 1.1rem 1.25rem;
+}
+
+.sr-stat-label {
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #64748b;
+    font-weight: 600;
+}
+
+.sr-stat-value {
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: #0f172a;
+    line-height: 1.2;
+    margin-top: 0.25rem;
+}
+
+.table th {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #475569;
+    font-weight: 600;
+    background-color: #f8fafc;
+}
+
+@media (max-width: 991.98px) {
+    .sr-sidebar {
+        display: none;
+    }
+}

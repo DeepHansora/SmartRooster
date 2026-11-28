@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}Employees{% endblock %}
+{% block page_title %}Employee Directory{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-lg-4">
+        <div class="sr-card p-3">
+            <h2 class="h6 fw-semibold mb-3">Create Employee</h2>
+            <form method="post" action="/employees">
+                <div class="mb-2">
+                    <label class="form-label small fw-medium">Employee Code *</label>
+                    <input type="text" name="employee_code" class="form-control form-control-sm" required maxlength="30" placeholder="e.g. EMP-033">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-medium">Full Name *</label>
+                    <input type="text" name="full_name" class="form-control form-control-sm" required maxlength="150">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-medium">Email *</label>
+                    <input type="email" name="email" class="form-control form-control-sm" required maxlength="255">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-medium">Pod</label>
+                    <select name="pod_id" class="form-select form-select-sm">
+                        <option value="">Unassigned</option>
+                        {% for pod in pods %}
+                        <option value="{{ pod.id }}">{{ pod.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-medium">Designation</label>
+                    <input type="text" name="designation" class="form-control form-control-sm" maxlength="100">
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-medium">Max Consecutive Days</label>
+                        <input type="number" name="max_consecutive_work_days" class="form-control form-control-sm" min="1" max="14" value="6" required>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-medium">Joined On</label>
+                        <input type="date" name="joined_on" class="form-control form-control-sm">
+                    </div>
+                </div>
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" name="allow_cross_brand_same_day" value="true" id="crossBrandCreate">
+                    <label class="form-check-label small" for="crossBrandCreate">Allow cross-brand same day</label>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Create Employee</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-lg-8">
+        <div class="sr-card p-3">
+            <form method="get" action="/employees" class="row g-2 align-items-center mb-3" data-no-disable>
+                <div class="col-md-5">
+                    <input type="text" name="q" class="form-control form-control-sm" placeholder="Search name or code..." value="{{ q or '' }}">
+                </div>
+                <div class="col-md-3">
+                    <select name="pod_id" class="form-select form-select-sm">
+                        <option value="">All Pods</option>
+                        {% for pod in pods %}
+                        <option value="{{ pod.id }}" {% if selected_pod_id == pod.id %}selected{% endif %}>{{ pod.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <select name="active_only" class="form-select form-select-sm">
+                        <option value="false" {% if not active_only %}selected{% endif %}>All Status</option>
+                        <option value="true" {% if active_only %}selected{% endif %}>Active Only</option>
+                    </select>
+                </div>
+                <div class="col-md-2 d-grid">
+                    <button type="submit" class="btn btn-outline-primary btn-sm">Filter</button>
+                </div>
+            </form>
+
+            {% if employees %}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Code</th>
+                            <th>Name</th>
+                            <th>Pod</th>
+                            <th>Cross-Brand</th>
+                            <th>Status</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for emp in employees %}
+                        <tr>
+                            <td class="fw-medium">{{ emp.employee_code }}</td>
+                            <td>
+                                <a href="/employees/{{ emp.id }}" class="text-decoration-none fw-medium">{{ emp.full_name }}</a>
+                                <div class="small text-muted">{{ emp.designation or "—" }}</div>
+                            </td>
+                            <td class="small">{{ pod_names.get(emp.pod_id, "—") if emp.pod_id else "—" }}</td>
+                            <td>
+                                {% if emp.allow_cross_brand_same_day %}
+                                    <span class="badge text-bg-info">Allowed</span>
+                                {% else %}
+                                    <span class="badge text-bg-light border">No</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if emp.is_active %}
+                                    <span class="badge text-bg-success">Active</span>
+                                {% else %}
+                                    <span class="badge text-bg-secondary">Inactive</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end text-nowrap">
+                                <a href="/employees/{{ emp.id }}" class="btn btn-outline-primary btn-sm">Profile</a>
+                                {% if emp.is_active %}
+                                <form method="post" action="/employees/{{ emp.id }}/deactivate" class="d-inline"
+                                      data-confirm="Deactivate employee {{ emp.full_name }}?">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">Deactivate</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted small mb-0">No employees match the current search/filter.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

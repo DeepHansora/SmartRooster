@@ -1,0 +1,265 @@
+{% extends "base.html" %}
+{% block title %}Calendar{% endblock %}
+{% block page_title %}Calendar, Operating Days &amp; Public Holidays{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Public Holidays -->
+    <div class="col-lg-5">
+        <div class="sr-card p-3 mb-4">
+            <h2 class="h6 fw-semibold mb-3">Public Holidays ({{ holidays|length }})</h2>
+            <form method="post" action="/calendar/holidays" class="row g-2 mb-3">
+                <div class="col-5">
+                    <input type="date" name="holiday_date" class="form-control form-control-sm" required>
+                </div>
+                <div class="col-7">
+                    <input type="text" name="name" class="form-control form-control-sm" placeholder="Holiday name *" required maxlength="150">
+                </div>
+                <div class="col-9">
+                    <input type="text" name="description" class="form-control form-control-sm" placeholder="Description (optional)">
+                </div>
+                <div class="col-3 d-grid">
+                    <button type="submit" class="btn btn-primary btn-sm">Add</button>
+                </div>
+            </form>
+
+            {% if holidays %}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Name</th>
+                            <th class="text-end">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for h in holidays %}
+                        <tr>
+                            <td class="small fw-medium">{{ h.holiday_date }}</td>
+                            <td>
+                                {{ h.name }}
+                                {% if h.description %}<div class="small text-muted">{{ h.description }}</div>{% endif %}
+                            </td>
+                            <td class="text-end">
+                                <form method="post" action="/calendar/holidays/{{ h.id }}/delete" class="d-inline"
+                                      data-confirm="Delete holiday {{ h.name }}?">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted small mb-0">No public holidays configured.</p>
+            {% endif %}
+        </div>
+
+        <!-- Brand Holiday Policies -->
+        <div class="sr-card p-3">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-semibold mb-0">Brand Holiday Policies</h2>
+                <form method="get" action="/calendar" data-no-disable>
+                    <input type="hidden" name="brand_process_id" value="{{ selected_bp_id or '' }}">
+                    <select name="brand_id" class="form-select form-select-sm" onchange="this.form.submit()">
+                        {% for b in brands %}
+                        <option value="{{ b.id }}" {% if selected_brand_id == b.id %}selected{% endif %}>{{ b.name }}</option>
+                        {% endfor %}
+                    </select>
+                </form>
+            </div>
+            {% if selected_brand_id and holidays %}
+            <form method="post" action="/calendar/brand-holiday-policies" class="row g-2 mb-3">
+                <input type="hidden" name="brand_id" value="{{ selected_brand_id }}">
+                <input type="hidden" name="redirect_bp_id" value="{{ selected_bp_id or '' }}">
+                <div class="col-6">
+                    <select name="holiday_id" class="form-select form-select-sm" required>
+                        {% for h in holidays %}
+                        <option value="{{ h.id }}">{{ h.holiday_date }} — {{ h.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-6">
+                    <select name="policy_type" class="form-select form-select-sm" required>
+                        <option value="CLOSED">CLOSED</option>
+                        <option value="OPEN_NORMAL">OPEN_NORMAL</option>
+                        <option value="OPEN_REDUCED">OPEN_REDUCED</option>
+                    </select>
+                </div>
+                <div class="col-4">
+                    <input type="number" name="reduced_min_staff" class="form-control form-control-sm" min="0" placeholder="Red. Min">
+                </div>
+                <div class="col-4">
+                    <input type="number" name="reduced_max_staff" class="form-control form-control-sm" min="0" placeholder="Red. Max">
+                </div>
+                <div class="col-4 d-grid">
+                    <button type="submit" class="btn btn-primary btn-sm">Save Policy</button>
+                </div>
+            </form>
+            {% endif %}
+
+            {% if brand_policies %}
+            <ul class="list-group list-group-flush small">
+                {% for pol in brand_policies %}
+                <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                    <div>
+                        <strong>{{ holiday_map.get(pol.public_holiday_id).name if holiday_map.get(pol.public_holiday_id) else pol.public_holiday_id }}</strong>
+                        <span class="badge text-bg-light border ms-1">{{ pol.policy_type }}</span>
+                        {% if pol.policy_type == 'OPEN_REDUCED' %}
+                        <span class="text-muted ms-1">(min {{ pol.reduced_min_staff }}, max {{ pol.reduced_max_staff }})</span>
+                        {% endif %}
+                    </div>
+                    <form method="post" action="/calendar/brand-holiday-policies/{{ selected_brand_id }}/{{ pol.public_holiday_id }}/delete" class="d-inline"
+                          data-confirm="Remove brand policy?">
+                        <input type="hidden" name="redirect_bp_id" value="{{ selected_bp_id or '' }}">
+                        <button type="submit" class="btn btn-outline-danger btn-sm">Remove</button>
+                    </form>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="text-muted small mb-0">No brand-level holiday overrides (system fallback: CLOSED).</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Brand-Process Operating Days & Process Holiday Overrides -->
+    <div class="col-lg-7">
+        <div class="sr-card p-3 mb-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h2 class="h6 fw-semibold mb-0">Brand-Process Operating Days</h2>
+                <form method="get" action="/calendar" data-no-disable>
+                    <input type="hidden" name="brand_id" value="{{ selected_brand_id or '' }}">
+                    <select name="brand_process_id" class="form-select form-select-sm" onchange="this.form.submit()">
+                        {% for bp in brand_processes %}
+                        <option value="{{ bp.id }}" {% if selected_bp_id == bp.id %}selected{% endif %}>
+                            {{ bp_labels.get(bp.id, bp.id) }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </form>
+            </div>
+
+            {% if selected_bp_id %}
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Day</th>
+                            <th>Operating</th>
+                            <th>Min Override</th>
+                            <th>Max Override</th>
+                            <th class="text-end">Save</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for d_idx, d_name in weekdays %}
+                        {% set od = operating_days_map.get(d_idx) %}
+                        <tr>
+                            <form method="post" action="/calendar/brand-processes/{{ selected_bp_id }}/operating-days/{{ d_idx }}">
+                                <input type="hidden" name="redirect_brand_id" value="{{ selected_brand_id or '' }}">
+                                <td class="fw-medium small">{{ d_name }}</td>
+                                <td>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" name="is_operating" value="true"
+                                               {% if od and od.is_operating %}checked{% endif %}>
+                                    </div>
+                                </td>
+                                <td>
+                                    <input type="number" name="min_staff_override" min="0" class="form-control form-control-sm" style="width: 85px;"
+                                           value="{{ od.min_staff_override if od and od.min_staff_override is not none else '' }}">
+                                </td>
+                                <td>
+                                    <input type="number" name="max_staff_override" min="0" class="form-control form-control-sm" style="width: 85px;"
+                                           value="{{ od.max_staff_override if od and od.max_staff_override is not none else '' }}">
+                                </td>
+                                <td class="text-end">
+                                    <button type="submit" class="btn btn-outline-primary btn-sm">Update</button>
+                                </td>
+                            </form>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted small mb-0">No brand-processes available.</p>
+            {% endif %}
+        </div>
+
+        <!-- Process Holiday Overrides & Effective Resolution -->
+        {% if selected_bp_id and holidays %}
+        <div class="sr-card p-3">
+            <h2 class="h6 fw-semibold mb-3">Process Holiday Overrides &amp; Effective Policy</h2>
+            <form method="post" action="/calendar/bp-holiday-policies" class="row g-2 mb-3">
+                <input type="hidden" name="brand_process_id" value="{{ selected_bp_id }}">
+                <input type="hidden" name="redirect_brand_id" value="{{ selected_brand_id or '' }}">
+                <div class="col-5">
+                    <select name="holiday_id" class="form-select form-select-sm" required>
+                        {% for h in holidays %}
+                        <option value="{{ h.id }}">{{ h.holiday_date }} — {{ h.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-3">
+                    <select name="policy_type" class="form-select form-select-sm" required>
+                        <option value="CLOSED">CLOSED</option>
+                        <option value="OPEN_NORMAL">OPEN_NORMAL</option>
+                        <option value="OPEN_REDUCED">OPEN_REDUCED</option>
+                    </select>
+                </div>
+                <div class="col-2">
+                    <input type="number" name="reduced_min_staff" class="form-control form-control-sm" min="0" placeholder="Min">
+                </div>
+                <div class="col-2 d-grid">
+                    <button type="submit" class="btn btn-primary btn-sm">Override</button>
+                </div>
+            </form>
+
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Holiday</th>
+                            <th>Effective Policy</th>
+                            <th>Source</th>
+                            <th class="text-end">Override</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for eff in effective_holidays %}
+                        <tr>
+                            <td class="small">{{ eff.holiday_date }} — {{ eff.holiday_name }}</td>
+                            <td>
+                                {% if eff.policy_type == 'CLOSED' %}
+                                    <span class="badge text-bg-secondary">CLOSED</span>
+                                {% elif eff.policy_type == 'OPEN_NORMAL' %}
+                                    <span class="badge text-bg-success">OPEN_NORMAL</span>
+                                {% else %}
+                                    <span class="badge text-bg-warning">OPEN_REDUCED</span>
+                                {% endif %}
+                            </td>
+                            <td class="small text-muted">{{ eff.source }}</td>
+                            <td class="text-end">
+                                {% if eff.source == 'PROCESS_OVERRIDE' %}
+                                <form method="post" action="/calendar/bp-holiday-policies/{{ selected_bp_id }}/{{ eff.holiday_id }}/delete" class="d-inline"
+                                      data-confirm="Remove process override?">
+                                    <input type="hidden" name="redirect_brand_id" value="{{ selected_brand_id or '' }}">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">Clear</button>
+                                </form>
+                                {% else %}
+                                <span class="text-muted small">—</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

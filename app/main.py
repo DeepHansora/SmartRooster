@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.routes.brand_processes import router as brand_processes_router
 from app.api.routes.brands import router as brands_router
@@ -11,6 +12,7 @@ from app.api.routes.health import router as health_router
 from app.api.routes.leaves import router as leaves_router
 from app.api.routes.pods import router as pods_router
 from app.api.routes.processes import router as processes_router
+from app.api.routes.ui import router as ui_router
 from app.services.exceptions import BusinessRuleError, ConflictError, NotFoundError
 
 app = FastAPI(
@@ -47,6 +49,9 @@ def handle_business_rule(_request: Request, exc: BusinessRuleError) -> JSONRespo
     )
 
 
+app.mount("/static", StaticFiles(directory="app/static"), name="static")
+
+app.include_router(ui_router)
 app.include_router(health_router)
 app.include_router(pods_router)
 app.include_router(brands_router)

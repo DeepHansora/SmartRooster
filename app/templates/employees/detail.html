@@ -1,0 +1,251 @@
+{% extends "base.html" %}
+{% block title %}{{ employee.full_name }}{% endblock %}
+{% block page_title %}Employee Profile: {{ employee.full_name }} ({{ employee.employee_code }}){% endblock %}
+
+{% block header_actions %}
+<a href="/employees" class="btn btn-outline-secondary btn-sm">Back to Directory</a>
+{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Profile Edit -->
+    <div class="col-lg-5">
+        <div class="sr-card p-3 mb-4">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-semibold mb-0">Profile Details</h2>
+                {% if employee.is_active %}
+                    <span class="badge text-bg-success">Active</span>
+                {% else %}
+                    <span class="badge text-bg-secondary">Inactive</span>
+                {% endif %}
+            </div>
+            <form method="post" action="/employees/{{ employee.id }}/update">
+                <div class="mb-2">
+                    <label class="form-label small fw-medium">Employee Code *</label>
+                    <input type="text" name="employee_code" class="form-control form-control-sm" required value="{{ employee.employee_code }}">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-medium">Full Name *</label>
+                    <input type="text" name="full_name" class="form-control form-control-sm" required value="{{ employee.full_name }}">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-medium">Email *</label>
+                    <input type="email" name="email" class="form-control form-control-sm" required value="{{ employee.email }}">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-medium">Pod</label>
+                    <select name="pod_id" class="form-select form-select-sm">
+                        <option value="">Unassigned</option>
+                        {% for pod in pods %}
+                        <option value="{{ pod.id }}" {% if employee.pod_id == pod.id %}selected{% endif %}>{{ pod.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-7">
+                        <label class="form-label small fw-medium">Designation</label>
+                        <input type="text" name="designation" class="form-control form-control-sm" value="{{ employee.designation or '' }}">
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label small fw-medium">Max Consecutive</label>
+                        <input type="number" name="max_consecutive_work_days" class="form-control form-control-sm" min="1" max="14" value="{{ employee.max_consecutive_work_days }}" required>
+                    </div>
+                </div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" name="allow_cross_brand_same_day" value="true" id="empCross"
+                           {% if employee.allow_cross_brand_same_day %}checked{% endif %}>
+                    <label class="form-check-label small" for="empCross">Allow cross-brand same day</label>
+                </div>
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" name="is_active" value="true" id="empActive"
+                           {% if employee.is_active %}checked{% endif %}>
+                    <label class="form-check-label small" for="empActive">Active</label>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Save Profile</button>
+            </form>
+        </div>
+
+        <!-- Soft Preferences -->
+        <div class="sr-card p-3">
+            <h2 class="h6 fw-semibold mb-1">Soft Preferences</h2>
+            <p class="small text-muted mb-3">Soft preferences do not override mandatory weekly offs or leaves.</p>
+            <form method="post" action="/employees/{{ employee.id }}/preferences">
+                <div class="mb-2">
+                    <label class="form-label small fw-medium">Preferred Brand</label>
+                    <select name="preferred_brand_id" class="form-select form-select-sm">
+                        <option value="">None</option>
+                        {% for b in brands %}
+                        <option value="{{ b.id }}" {% if preference and preference.preferred_brand_id == b.id %}selected{% endif %}>{{ b.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-medium">Preferred Off Day</label>
+                        <select name="preferred_off_day" class="form-select form-select-sm">
+                            <option value="">None</option>
+                            {% for d_idx, d_name in weekdays %}
+                            <option value="{{ d_idx }}" {% if preference and preference.preferred_off_day == d_idx %}selected{% endif %}>{{ d_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-medium">Max Days/Week Pref</label>
+                        <input type="number" name="max_work_days_per_week_pref" class="form-control form-control-sm" min="1" max="7"
+                               value="{{ preference.max_work_days_per_week_pref if preference and preference.max_work_days_per_week_pref is not none else '' }}">
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-medium">Notes</label>
+                    <input type="text" name="notes" class="form-control form-control-sm" value="{{ preference.notes or '' if preference else '' }}">
+                </div>
+                <button type="submit" class="btn btn-outline-primary btn-sm">Save Preferences</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Skills & Weekly Offs -->
+    <div class="col-lg-7">
+        <!-- Assigned Skills -->
+        <div class="sr-card p-3 mb-4">
+            <h2 class="h6 fw-semibold mb-3">Assigned Skills ({{ skills|length }})</h2>
+            <form method="post" action="/employees/{{ employee.id }}/skills" class="row g-2 align-items-end mb-3">
+                <div class="col-md-5">
+                    <label class="form-label small fw-medium">Brand-Process *</label>
+                    <select name="brand_process_id" class="form-select form-select-sm" required>
+                        <option value="">Select Brand-Process...</option>
+                        {% for bp in all_brand_processes %}
+                        <option value="{{ bp.id }}">{{ bp_labels.get(bp.id, bp.id) }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-medium">Rank</label>
+                    <input type="number" name="skill_rank" class="form-control form-control-sm" min="1" max="100" value="1" required>
+                </div>
+                <div class="col-md-3">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="is_primary" value="true" id="skillPrimary">
+                        <label class="form-check-label small" for="skillPrimary">Primary</label>
+                    </div>
+                </div>
+                <div class="col-md-2 d-grid">
+                    <button type="submit" class="btn btn-primary btn-sm">Add Skill</button>
+                </div>
+            </form>
+
+            {% if skills %}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Brand / Process</th>
+                            <th>Rank</th>
+                            <th>Primary</th>
+                            <th>Status</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for sk in skills %}
+                        <tr>
+                            <td class="small fw-medium">{{ bp_labels.get(sk.brand_process_id, sk.brand_process_id) }}</td>
+                            <td>
+                                <form method="post" action="/employees/{{ employee.id }}/skills/{{ sk.brand_process_id }}/update" class="d-flex align-items-center gap-1">
+                                    <input type="number" name="skill_rank" value="{{ sk.skill_rank }}" min="1" max="100" class="form-control form-control-sm" style="width: 65px;">
+                                    <input type="hidden" name="is_primary" value="{{ 'true' if sk.is_primary else 'false' }}">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm">Set</button>
+                                </form>
+                            </td>
+                            <td>
+                                {% if sk.is_primary %}
+                                    <span class="badge text-bg-primary">Primary</span>
+                                {% else %}
+                                    <span class="badge text-bg-light border">Secondary</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if sk.is_active %}
+                                    <span class="badge text-bg-success">Active</span>
+                                {% else %}
+                                    <span class="badge text-bg-secondary">Inactive</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end">
+                                {% if sk.is_active %}
+                                <form method="post" action="/employees/{{ employee.id }}/skills/{{ sk.brand_process_id }}/deactivate" class="d-inline"
+                                      data-confirm="Deactivate this skill assignment?">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">Deactivate</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted small mb-0">No skills assigned yet.</p>
+            {% endif %}
+        </div>
+
+        <!-- Mandatory Weekly Offs -->
+        <div class="sr-card p-3">
+            <h2 class="h6 fw-semibold mb-3">Mandatory Weekly Offs ({{ weekly_offs|length }})</h2>
+            <form method="post" action="/employees/{{ employee.id }}/weekly-offs" class="row g-2 align-items-end mb-3">
+                <div class="col-md-4">
+                    <label class="form-label small fw-medium">Day of Week *</label>
+                    <select name="day_of_week" class="form-select form-select-sm" required>
+                        {% for d_idx, d_name in weekdays %}
+                        <option value="{{ d_idx }}">{{ d_name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-medium">Effective From *</label>
+                    <input type="date" name="effective_from" class="form-control form-control-sm" value="2026-01-01" required>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-medium">Effective To</label>
+                    <input type="date" name="effective_to" class="form-control form-control-sm">
+                </div>
+                <div class="col-md-2 d-grid">
+                    <button type="submit" class="btn btn-primary btn-sm">Add Off</button>
+                </div>
+            </form>
+
+            {% if weekly_offs %}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Day</th>
+                            <th>Effective From</th>
+                            <th>Effective To</th>
+                            <th class="text-end">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for wo in weekly_offs %}
+                        <tr>
+                            <td class="fw-medium">{{ weekday_map.get(wo.day_of_week, wo.day_of_week) }}</td>
+                            <td class="small">{{ wo.effective_from }}</td>
+                            <td class="small">{{ wo.effective_to or "Open-ended" }}</td>
+                            <td class="text-end">
+                                <form method="post" action="/employees/{{ employee.id }}/weekly-offs/{{ wo.id }}/delete" class="d-inline"
+                                      data-confirm="Remove this weekly off entry?">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">Remove</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted small mb-0">No weekly offs configured.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

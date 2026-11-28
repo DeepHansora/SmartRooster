@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Operations Dashboard{% endblock %}
+
+{% block content %}
+<!-- Summary Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="sr-card sr-stat-card">
+            <div class="sr-stat-label">Total Employees</div>
+            <div class="sr-stat-value">{{ stats.total_employees }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="sr-card sr-stat-card">
+            <div class="sr-stat-label">Active Employees</div>
+            <div class="sr-stat-value text-success">{{ stats.active_employees }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="sr-card sr-stat-card">
+            <div class="sr-stat-label">Total Brands</div>
+            <div class="sr-stat-value">{{ stats.total_brands }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="sr-card sr-stat-card">
+            <div class="sr-stat-label">Total Pods</div>
+            <div class="sr-stat-value">{{ stats.total_pods }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="sr-card sr-stat-card">
+            <div class="sr-stat-label">Total Processes</div>
+            <div class="sr-stat-value">{{ stats.total_processes }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="sr-card sr-stat-card">
+            <div class="sr-stat-label">Pending Leaves</div>
+            <div class="sr-stat-value text-warning">{{ stats.pending_leaves }}</div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Recent Leave Requests -->
+    <div class="col-lg-7">
+        <div class="sr-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-semibold mb-0">Recent Leave Requests</h2>
+                <a href="/leaves" class="btn btn-sm btn-outline-primary">Manage Leaves</a>
+            </div>
+            {% if recent_leaves %}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Employee</th>
+                            <th>Type</th>
+                            <th>Dates</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for leave in recent_leaves %}
+                        <tr>
+                            <td>
+                                <a href="/employees/{{ leave.employee_id }}" class="text-decoration-none fw-medium">
+                                    {{ employee_names.get(leave.employee_id, "Employee #" ~ leave.employee_id) }}
+                                </a>
+                            </td>
+                            <td><span class="badge text-bg-light border">{{ leave.leave_type }}</span></td>
+                            <td class="small">{{ leave.start_date }} to {{ leave.end_date }}</td>
+                            <td>
+                                {% if leave.status == "APPROVED" %}
+                                    <span class="badge text-bg-success">APPROVED</span>
+                                {% elif leave.status == "PENDING" %}
+                                    <span class="badge text-bg-warning">PENDING</span>
+                                {% elif leave.status == "REJECTED" %}
+                                    <span class="badge text-bg-danger">REJECTED</span>
+                                {% else %}
+                                    <span class="badge text-bg-secondary">{{ leave.status }}</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted small mb-0">No leave requests recorded yet.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Organization Overview & Quick Links -->
+    <div class="col-lg-5">
+        <div class="sr-card p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-semibold mb-0">Organization Overview</h2>
+                <a href="/brands" class="btn btn-sm btn-outline-secondary">View Brands</a>
+            </div>
+            <ul class="list-group list-group-flush small">
+                <li class="list-group-item d-flex justify-content-between px-0">
+                    <span>Single-Resource Brands</span>
+                    <strong>{{ stats.single_resource_brands }}</strong>
+                </li>
+                <li class="list-group-item d-flex justify-content-between px-0">
+                    <span>Multi-Resource Brands</span>
+                    <strong>{{ stats.multi_resource_brands }}</strong>
+                </li>
+                <li class="list-group-item d-flex justify-content-between px-0">
+                    <span>Configured Brand-Processes</span>
+                    <strong>{{ stats.total_brand_processes }}</strong>
+                </li>
+                <li class="list-group-item d-flex justify-content-between px-0">
+                    <span>Public Holidays</span>
+                    <strong>{{ stats.total_holidays }}</strong>
+                </li>
+            </ul>
+        </div>
+
+        <div class="sr-card p-3">
+            <h2 class="h6 fw-semibold mb-3">Quick Navigation</h2>
+            <div class="d-grid gap-2">
+                <a href="/employees" class="btn btn-outline-primary btn-sm text-start">
+                    <i class="bi bi-people me-2"></i>Employee Directory &amp; Skills
+                </a>
+                <a href="/brand-processes" class="btn btn-outline-primary btn-sm text-start">
+                    <i class="bi bi-sliders me-2"></i>Brand-Process Staffing Rules
+                </a>
+                <a href="/calendar" class="btn btn-outline-primary btn-sm text-start">
+                    <i class="bi bi-calendar3 me-2"></i>Operating Days &amp; Public Holidays
+                </a>
+                <a href="/leaves?status=PENDING" class="btn btn-outline-warning btn-sm text-start text-dark">
+                    <i class="bi bi-clock-history me-2"></i>Review Pending Leaves ({{ stats.pending_leaves }})
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

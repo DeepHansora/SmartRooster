@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% block title %}Brand Processes{% endblock %}
+{% block page_title %}Brand-Process Staffing Configuration{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-lg-4">
+        <div class="sr-card p-3">
+            <h2 class="h6 fw-semibold mb-3">
+                {% if edit_bp %}Edit Mapping #{{ edit_bp.id }}{% else %}Create Brand-Process{% endif %}
+            </h2>
+            <form method="post" action="{% if edit_bp %}/brand-processes/{{ edit_bp.id }}/update{% else %}/brand-processes{% endif %}">
+                {% if not edit_bp %}
+                <div class="mb-3">
+                    <label class="form-label small fw-medium">Brand *</label>
+                    <select name="brand_id" class="form-select form-select-sm" required>
+                        <option value="">Select Brand...</option>
+                        {% for b in brands %}
+                        <option value="{{ b.id }}">{{ b.name }} ({{ b.code }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-medium">Process *</label>
+                    <select name="process_id" class="form-select form-select-sm" required>
+                        <option value="">Select Process...</option>
+                        {% for p in processes %}
+                        <option value="{{ p.id }}">{{ p.name }} ({{ p.code }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% else %}
+                <div class="mb-3 small text-muted">
+                    <strong>Brand:</strong> {{ brand_names.get(edit_bp.brand_id) }}<br>
+                    <strong>Process:</strong> {{ process_names.get(edit_bp.process_id) }}
+                </div>
+                {% endif %}
+
+                <div class="row g-2 mb-3">
+                    <div class="col-4">
+                        <label class="form-label small fw-medium">Min Staff *</label>
+                        <input type="number" name="min_staff_required" class="form-control form-control-sm" min="0" required
+                               value="{{ edit_bp.min_staff_required if edit_bp else 1 }}">
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small fw-medium">Target Staff</label>
+                        <input type="number" name="target_staff" class="form-control form-control-sm" min="0"
+                               value="{{ edit_bp.target_staff if edit_bp and edit_bp.target_staff is not none else '' }}">
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small fw-medium">Max Staff</label>
+                        <input type="number" name="max_staff_allowed" class="form-control form-control-sm" min="0"
+                               value="{{ edit_bp.max_staff_allowed if edit_bp and edit_bp.max_staff_allowed is not none else '' }}">
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-medium">Priority (lower = higher)</label>
+                    <input type="number" name="priority" class="form-control form-control-sm" required
+                           value="{{ edit_bp.priority if edit_bp else 100 }}">
+                </div>
+
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" name="allow_multi_process_same_employee" value="true" id="multiProc"
+                           {% if edit_bp and edit_bp.allow_multi_process_same_employee %}checked{% endif %}>
+                    <label class="form-check-label small" for="multiProc">Allow multi-process same employee</label>
+                </div>
+
+                {% if edit_bp %}
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" name="is_active" value="true" id="bpActive"
+                           {% if edit_bp.is_active %}checked{% endif %}>
+                    <label class="form-check-label small" for="bpActive">Active</label>
+                </div>
+                {% endif %}
+
+                <div class="d-flex gap-2 mt-3">
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        {% if edit_bp %}Update Mapping{% else %}Create Mapping{% endif %}
+                    </button>
+                    {% if edit_bp %}
+                    <a href="/brand-processes" class="btn btn-outline-secondary btn-sm">Cancel</a>
+                    {% endif %}
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-lg-8">
+        <div class="sr-card p-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h2 class="h6 fw-semibold mb-0">Brand-Process Mappings ({{ brand_processes|length }})</h2>
+                <form method="get" action="/brand-processes" class="d-flex gap-2" data-no-disable>
+                    <select name="brand_id" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="">All Brands</option>
+                        {% for b in brands %}
+                        <option value="{{ b.id }}" {% if selected_brand_id == b.id %}selected{% endif %}>{{ b.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <select name="process_id" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="">All Processes</option>
+                        {% for p in processes %}
+                        <option value="{{ p.id }}" {% if selected_process_id == p.id %}selected{% endif %}>{{ p.name }}</option>
+                        {% endfor %}
+                    </select>
+                </form>
+            </div>
+            {% if brand_processes %}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Brand</th>
+                            <th>Process</th>
+                            <th>Min / Target / Max</th>
+                            <th>Priority</th>
+                            <th>Multi-Proc</th>
+                            <th>Status</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for bp in brand_processes %}
+                        <tr>
+                            <td class="fw-medium">{{ brand_names.get(bp.brand_id, bp.brand_id) }}</td>
+                            <td>{{ process_names.get(bp.process_id, bp.process_id) }}</td>
+                            <td class="small">
+                                {{ bp.min_staff_required }} /
+                                {{ bp.target_staff if bp.target_staff is not none else "—" }} /
+                                {{ bp.max_staff_allowed if bp.max_staff_allowed is not none else "—" }}
+                            </td>
+                            <td>{{ bp.priority }}</td>
+                            <td>
+                                {% if bp.allow_multi_process_same_employee %}
+                                    <span class="badge text-bg-info">Yes</span>
+                                {% else %}
+                                    <span class="badge text-bg-light border">No</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if bp.is_active %}
+                                    <span class="badge text-bg-success">Active</span>
+                                {% else %}
+                                    <span class="badge text-bg-secondary">Inactive</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end text-nowrap">
+                                <a href="/brand-processes?edit_id={{ bp.id }}" class="btn btn-outline-primary btn-sm">Edit</a>
+                                {% if bp.is_active %}
+                                <form method="post" action="/brand-processes/{{ bp.id }}/deactivate" class="d-inline"
+                                      data-confirm="Deactivate this brand-process mapping?">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">Deactivate</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted small mb-0">No brand-process mappings found.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Leave Management{% endblock %}
+{% block page_title %}Leave Management{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-lg-4">
+        <div class="sr-card p-3">
+            <h2 class="h6 fw-semibold mb-3">Submit Leave Request</h2>
+            <form method="post" action="/leaves">
+                <div class="mb-2">
+                    <label class="form-label small fw-medium">Employee *</label>
+                    <select name="employee_id" class="form-select form-select-sm" required>
+                        <option value="">Select Employee...</option>
+                        {% for emp in employees %}
+                        <option value="{{ emp.id }}">{{ emp.full_name }} ({{ emp.employee_code }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-medium">Leave Type *</label>
+                    <select name="leave_type" class="form-select form-select-sm" required>
+                        <option value="PLANNED_LEAVE">PLANNED_LEAVE</option>
+                        <option value="COMP_OFF">COMP_OFF</option>
+                        <option value="SICK_LEAVE">SICK_LEAVE</option>
+                    </select>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-medium">Start Date *</label>
+                        <input type="date" name="start_date" class="form-control form-control-sm" required>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-medium">End Date *</label>
+                        <input type="date" name="end_date" class="form-control form-control-sm" required>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-medium">Reason</label>
+                    <textarea name="reason" class="form-control form-control-sm" rows="2"></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Create Request</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-lg-8">
+        <div class="sr-card p-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h2 class="h6 fw-semibold mb-0">Leave Requests ({{ leaves|length }})</h2>
+                <form method="get" action="/leaves" class="d-flex gap-2" data-no-disable>
+                    <select name="status" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="">All Statuses</option>
+                        {% for st in ["PENDING", "APPROVED", "REJECTED", "CANCELLED"] %}
+                        <option value="{{ st }}" {% if selected_status == st %}selected{% endif %}>{{ st }}</option>
+                        {% endfor %}
+                    </select>
+                </form>
+            </div>
+
+            {% if leaves %}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Employee</th>
+                            <th>Type</th>
+                            <th>Dates</th>
+                            <th>Status</th>
+                            <th>Reason</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for leave in leaves %}
+                        <tr>
+                            <td>
+                                <a href="/employees/{{ leave.employee_id }}" class="text-decoration-none fw-medium">
+                                    {{ employee_names.get(leave.employee_id, "Employee #" ~ leave.employee_id) }}
+                                </a>
+                            </td>
+                            <td><span class="badge text-bg-light border">{{ leave.leave_type }}</span></td>
+                            <td class="small">{{ leave.start_date }} to {{ leave.end_date }}</td>
+                            <td>
+                                {% if leave.status == "APPROVED" %}
+                                    <span class="badge text-bg-success">APPROVED</span>
+                                {% elif leave.status == "PENDING" %}
+                                    <span class="badge text-bg-warning">PENDING</span>
+                                {% elif leave.status == "REJECTED" %}
+                                    <span class="badge text-bg-danger">REJECTED</span>
+                                {% else %}
+                                    <span class="badge text-bg-secondary">{{ leave.status }}</span>
+                                {% endif %}
+                            </td>
+                            <td class="small text-muted">{{ leave.reason or "—" }}</td>
+                            <td class="text-end text-nowrap">
+                                {% if leave.status == "PENDING" %}
+                                <form method="post" action="/leaves/{{ leave.id }}/approve" class="d-inline">
+                                    <input type="hidden" name="decided_by" value="Operations Manager">
+                                    <button type="submit" class="btn btn-success btn-sm">Approve</button>
+                                </form>
+                                <form method="post" action="/leaves/{{ leave.id }}/reject" class="d-inline"
+                                      data-confirm="Reject this leave request?">
+                                    <input type="hidden" name="decided_by" value="Operations Manager">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">Reject</button>
+                                </form>
+                                {% endif %}
+                                {% if leave.status in ["PENDING", "APPROVED"] %}
+                                <form method="post" action="/leaves/{{ leave.id }}/cancel" class="d-inline"
+                                      data-confirm="Cancel this leave request?">
+                                    <input type="hidden" name="decided_by" value="Operations Manager">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm">Cancel</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted small mb-0">No leave requests found.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
