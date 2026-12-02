@@ -88,3 +88,13 @@ class RosterPublishRequest(BaseModel):
     published_by: str = Field(
         default="Operations Manager", min_length=1, max_length=120
     )
+
+
+class RosterRepairResponse(BaseModel):
+    roster_id: int
+    before_errors: int
+    after_errors: int
+    before_warnings: int
+    after_warnings: int
+    repairs_applied: int
+    has_blocking_conflicts: bool

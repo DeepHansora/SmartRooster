@@ -1718,3 +1718,42 @@ def publish_roster_form(
         return _redirect(target, success="Roster published successfully.")
     except (DomainError, ValidationError, ValueError) as exc:
         return _redirect(target, error=_friendly_error(exc))
+
+
+@router.post("/rosters/{roster_id}/repair")
+def repair_roster_form(
+    roster_id: int,
+    filter_pod_id: str | None = Form(default=None),
+    filter_brand_id: str | None = Form(default=None),
+    filter_bp_id: str | None = Form(default=None),
+    filter_emp_id: str | None = Form(default=None),
+    a_page: str | None = Form(default=None),
+    a_page_size: str | None = Form(default=None),
+    c_page: str | None = Form(default=None),
+    c_page_size: str | None = Form(default=None),
+    tab: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    target = _roster_filter_path(
+        roster_id,
+        filter_pod_id,
+        filter_brand_id,
+        filter_bp_id,
+        filter_emp_id,
+        a_page,
+        a_page_size,
+        c_page,
+        c_page_size,
+        tab,
+    )
+    try:
+        res = RosterService(db).repair_draft_roster(roster_id)
+        return _redirect(
+            target,
+            success=(
+                f"Auto-repair applied {res.repairs_applied} fix(es): "
+                f"errors {res.before_errors} -> {res.after_errors}."
+            ),
+        )
+    except (DomainError, ValidationError, ValueError) as exc:
+        return _redirect(target, error=_friendly_error(exc))

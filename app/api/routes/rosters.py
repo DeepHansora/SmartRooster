@@ -20,6 +20,7 @@ from app.schemas.roster import (
     RosterDetailResponse,
     RosterGenerateRequest,
     RosterPublishRequest,
+    RosterRepairResponse,
     RosterResponse,
     RosterStatus,
 )
@@ -209,3 +210,10 @@ def publish_roster(
     db: Session = Depends(get_db),
 ) -> RosterResponse:
     return RosterService(db).publish_roster(roster_id, data)
+
+
+@router.post("/{roster_id}/repair", response_model=RosterRepairResponse)
+def repair_draft_roster(
+    roster_id: int, db: Session = Depends(get_db)
+) -> RosterRepairResponse:
+    return RosterService(db).repair_draft_roster(roster_id)

@@ -33,6 +33,7 @@ from app.schemas.roster import (
     RosterAssignmentReplace,
     RosterGenerateRequest,
     RosterPublishRequest,
+    RosterRepairResponse,
 )
 from app.services.exceptions import BusinessRuleError, ConflictError, NotFoundError
 
@@ -363,6 +364,243 @@ class RosterService:
             raise ConflictError(
                 f"Cannot publish roster {roster_id} due to a concurrent publish conflict."
             ) from exc
+        except Exception:
+            self.db.rollback()
+            raise
+
+    # --- Safe Draft Auto-Repair ---
+    def repair_draft_roster(self, roster_id: int) -> RosterRepairResponse:
+        """Resolve avoidable UNDER_COVERAGE conflicts on a DRAFT without violating hard rules."""
+        roster = self._ensure_editable_draft(roster_id)
+        scheduling_input = self._build_scheduling_input(roster.year, roster.month)
+        current_assignments = self.repo.list_assignments(roster.id)
+
+        bp_by_id = {bp.brand_process_id: bp for bp in scheduling_input.brand_processes}
+        brand_by_id = {b.brand_id: b for b in scheduling_input.brands}
+        emp_by_id = {e.employee_id: e for e in scheduling_input.employees}
+
+        active_skills: set[tuple[int, int]] = {
+            (sk.employee_id, sk.brand_process_id)
+            for sk in scheduling_input.skills
+            if sk.is_active
+        }
+        approved_leaves_by_emp: dict[int, list[LeaveSpec]] = defaultdict(list)
+        for lv in scheduling_input.leaves:
+            if lv.status == "APPROVED":
+                approved_leaves_by_emp[lv.employee_id].append(lv)
+
+        weekly_offs_by_emp: dict[int, list[WeeklyOffSpec]] = defaultdict(list)
+        for wo in scheduling_input.weekly_offs:
+            weekly_offs_by_emp[wo.employee_id].append(wo)
+
+        def _planned_from_orm(rows: list[RosterAssignment]) -> list[PlannedAssignment]:
+            result: list[PlannedAssignment] = []
+            for a in rows:
+                bp = bp_by_id.get(a.brand_process_id)
+                b_id = bp.brand_id if bp is not None else 0
+                result.append(
+                    PlannedAssignment(
+                        assignment_date=a.assignment_date,
+                        employee_id=a.employee_id,
+                        brand_process_id=a.brand_process_id,
+                        brand_id=b_id,
+                    )
+                )
+            return result
+
+        before_val = self.validator.validate(
+            scheduling_input, _planned_from_orm(current_assignments)
+        )
+        before_errors = before_val.error_count
+        before_warnings = before_val.warning_count
+
+        under_cov = [
+            c
+            for c in before_val.conflicts
+            if c.conflict_type == "UNDER_COVERAGE" and c.brand_process_id is not None
+        ]
+        if not under_cov:
+            return RosterRepairResponse(
+                roster_id=roster.id,
+                before_errors=before_errors,
+                after_errors=before_errors,
+                before_warnings=before_warnings,
+                after_warnings=before_warnings,
+                repairs_applied=0,
+                has_blocking_conflicts=roster.has_blocking_conflicts,
+            )
+
+        # Index existing assignments by date
+        by_date: dict[date, list[RosterAssignment]] = defaultdict(list)
+        for a in current_assignments:
+            by_date[a.assignment_date].append(a)
+
+        _, days_in_month = calendar.monthrange(roster.year, roster.month)
+        month_dates = [date(roster.year, roster.month, d) for d in range(1, days_in_month + 1)]
+
+        def _is_emp_available_on_date(emp_id: int, d: date) -> bool:
+            emp = emp_by_id.get(emp_id)
+            if emp is None or not emp.is_active:
+                return False
+            dow = d.weekday()
+            if any(
+                wo.day_of_week == dow
+                and wo.effective_from <= d
+                and (wo.effective_to is None or d <= wo.effective_to)
+                for wo in weekly_offs_by_emp.get(emp_id, ())
+            ):
+                return False
+            if any(lv.start_date <= d <= lv.end_date for lv in approved_leaves_by_emp.get(emp_id, ())):
+                return False
+            return True
+
+        def _would_exceed_consecutive(emp_id: int, target_date: date) -> bool:
+            emp = emp_by_id.get(emp_id)
+            if emp is None:
+                return True
+            streak = scheduling_input.prior_consecutive_work_days.get(emp_id, 0)
+            for d in month_dates:
+                worked = d == target_date or any(a.employee_id == emp_id for a in by_date.get(d, ()))
+                if worked:
+                    streak += 1
+                    if streak > emp.max_consecutive_work_days:
+                        return True
+                else:
+                    streak = 0
+            return False
+
+        def _can_assign_to_bp(emp_id: int, bp_id: int, d: date) -> bool:
+            if (emp_id, bp_id) not in active_skills:
+                return False
+            if not _is_emp_available_on_date(emp_id, d):
+                return False
+            bp = bp_by_id.get(bp_id)
+            brand = brand_by_id.get(bp.brand_id) if bp is not None else None
+            if bp is None or brand is None:
+                return False
+            day_rows = by_date.get(d, [])
+            if any(a.employee_id == emp_id and a.brand_process_id == bp_id for a in day_rows):
+                return False
+            if brand.resource_mode == "SINGLE_RESOURCE":
+                brand_emps = {
+                    a.employee_id
+                    for a in day_rows
+                    if bp_by_id.get(a.brand_process_id) is not None
+                    and bp_by_id[a.brand_process_id].brand_id == brand.brand_id
+                }
+                if brand_emps and emp_id not in brand_emps:
+                    return False
+            emp_brands = {
+                bp_by_id[a.brand_process_id].brand_id
+                for a in day_rows
+                if a.employee_id == emp_id and a.brand_process_id in bp_by_id
+            }
+            if emp_brands:
+                if brand.brand_id in emp_brands:
+                    if not bp.allow_multi_process_same_employee:
+                        return False
+                elif not emp_by_id[emp_id].allow_cross_brand_same_day:
+                    return False
+            else:
+                if _would_exceed_consecutive(emp_id, d):
+                    return False
+            return True
+
+        repairs_applied = 0
+        try:
+            for conflict in under_cov:
+                d = conflict.conflict_date
+                bp_id = conflict.brand_process_id
+                if bp_id is None or bp_id not in bp_by_id:
+                    continue
+                bp = bp_by_id[bp_id]
+                brand = brand_by_id.get(bp.brand_id)
+                if brand is None:
+                    continue
+
+                # Pass A: Direct eligible addition
+                added = False
+                for emp_id in sorted(emp_by_id.keys()):
+                    if _can_assign_to_bp(emp_id, bp_id, d):
+                        new_row = RosterAssignment(
+                            roster_id=roster.id,
+                            assignment_date=d,
+                            employee_id=emp_id,
+                            brand_process_id=bp_id,
+                            assignment_source="MANUAL",
+                            notes="Auto-repaired coverage",
+                        )
+                        self.db.add(new_row)
+                        by_date[d].append(new_row)
+                        repairs_applied += 1
+                        added = True
+                        break
+                if added:
+                    continue
+
+                # Pass B: SINGLE_RESOURCE multi-process swap
+                if brand.resource_mode == "SINGLE_RESOURCE" and bp.allow_multi_process_same_employee:
+                    day_rows = by_date.get(d, [])
+                    brand_rows = [
+                        a
+                        for a in day_rows
+                        if a.brand_process_id in bp_by_id
+                        and bp_by_id[a.brand_process_id].brand_id == brand.brand_id
+                    ]
+                    if brand_rows and all(
+                        bp_by_id[a.brand_process_id].allow_multi_process_same_employee
+                        for a in brand_rows
+                    ):
+                        needed_bps = {a.brand_process_id for a in brand_rows} | {bp_id}
+                        for cand_id in sorted(emp_by_id.keys()):
+                            if not all((cand_id, req_bp) in active_skills for req_bp in needed_bps):
+                                continue
+                            if not _is_emp_available_on_date(cand_id, d):
+                                continue
+                            cand_other_brands = {
+                                bp_by_id[a.brand_process_id].brand_id
+                                for a in day_rows
+                                if a.employee_id == cand_id
+                                and a.brand_process_id in bp_by_id
+                                and bp_by_id[a.brand_process_id].brand_id != brand.brand_id
+                            }
+                            if cand_other_brands and not emp_by_id[cand_id].allow_cross_brand_same_day:
+                                continue
+                            if not cand_other_brands and _would_exceed_consecutive(cand_id, d):
+                                continue
+
+                            # Swap existing brand_rows to cand_id and add cand_id to bp_id
+                            for row in brand_rows:
+                                row.employee_id = cand_id
+                                row.assignment_source = "MANUAL"
+                                row.notes = "Auto-repaired multi-process swap"
+                            new_row = RosterAssignment(
+                                roster_id=roster.id,
+                                assignment_date=d,
+                                employee_id=cand_id,
+                                brand_process_id=bp_id,
+                                assignment_source="MANUAL",
+                                notes="Auto-repaired multi-process coverage",
+                            )
+                            self.db.add(new_row)
+                            by_date[d].append(new_row)
+                            repairs_applied += 1
+                            break
+
+            self.db.flush()
+            self._revalidate_and_persist(roster)
+            self.db.commit()
+            self.db.refresh(roster)
+            _, after_errors, after_warnings = self.repo.get_roster_detail_counts(roster.id)
+            return RosterRepairResponse(
+                roster_id=roster.id,
+                before_errors=before_errors,
+                after_errors=after_errors,
+                before_warnings=before_warnings,
+                after_warnings=after_warnings,
+                repairs_applied=repairs_applied,
+                has_blocking_conflicts=roster.has_blocking_conflicts,
+            )
         except Exception:
             self.db.rollback()
             raise

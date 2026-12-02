@@ -23,6 +23,21 @@
             </button>
         </form>
         {% else %}
+        <form method="post" action="/rosters/{{ roster.id }}/repair" class="d-inline"
+              data-confirm="Run safe auto-repair on this draft? Only valid constraint-preserving swaps/fills will be applied.">
+            <input type="hidden" name="filter_pod_id" value="{{ selected_pod_id or '' }}">
+            <input type="hidden" name="filter_brand_id" value="{{ selected_brand_id or '' }}">
+            <input type="hidden" name="filter_bp_id" value="{{ selected_bp_id or '' }}">
+            <input type="hidden" name="filter_emp_id" value="{{ selected_emp_id or '' }}">
+            <input type="hidden" name="a_page" value="{{ a_pag.page }}">
+            <input type="hidden" name="a_page_size" value="{{ a_pag.page_size }}">
+            <input type="hidden" name="c_page" value="{{ c_pag.page }}">
+            <input type="hidden" name="c_page_size" value="{{ c_pag.page_size }}">
+            <input type="hidden" name="tab" value="{{ active_tab }}" class="sr-active-tab-input">
+            <button type="submit" class="btn btn-warning btn-sm">
+                <i class="bi bi-wrench-adjustable me-1"></i>Auto-Repair Draft
+            </button>
+        </form>
         <button type="button" class="btn btn-secondary btn-sm" disabled title="Resolve all ERROR conflicts before publishing">
             <i class="bi bi-lock-fill me-1"></i>Publish Blocked ({{ error_count }} Errors)
         </button>
