@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 import calendar
+from pathlib import Path
 from urllib.parse import quote_plus, urlencode
 
 from fastapi import APIRouter, Depends, Form, Query, Request, status
@@ -58,8 +59,9 @@ from app.services.leave import LeaveService
 from app.services.organization import OrganizationService
 from app.services.roster import RosterService
 
+TEMPLATES_DIR = Path(__file__).resolve().parent.parent.parent / "templates"
 router = APIRouter(include_in_schema=False)
-templates = Jinja2Templates(directory="app/templates")
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 WEEKDAYS: list[tuple[int, str]] = [
     (0, "Monday"),

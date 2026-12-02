@@ -1,5 +1,7 @@
 """FastAPI application entrypoint for SmartRoster."""
 
+from pathlib import Path
+
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -50,7 +52,8 @@ def handle_business_rule(_request: Request, exc: BusinessRuleError) -> JSONRespo
     )
 
 
-app.mount("/static", StaticFiles(directory="app/static"), name="static")
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 app.include_router(ui_router)
 app.include_router(health_router)
